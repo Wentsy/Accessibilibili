@@ -378,6 +378,34 @@ class HeaderControlState extends State<HeaderControl>
             child: ListView(
               padding: const EdgeInsets.symmetric(vertical: 14),
               children: [
+                Obx(() {
+                  final speed = plPlayerController.playbackSpeed;
+                  final video = (videoDetailCtr.bvid, videoDetailCtr.cid.value);
+                  return PopupMenuButton<double>(
+                    key: ValueKey(video),
+                    tooltip: '本片播放倍速，目前 $speed 倍',
+                    initialValue: speed,
+                    itemBuilder: (_) => [
+                      for (final rate in plPlayerController.speedList)
+                        CheckedPopupMenuItem<double>(
+                          checked: rate == speed,
+                          value: rate,
+                          child: Text('$rate 倍'),
+                        ),
+                    ],
+                    onSelected: (rate) {
+                      if (mounted && video == (videoDetailCtr.bvid, videoDetailCtr.cid.value)) {
+                        plPlayerController.setCurrentVideoSpeed(heroTag, rate);
+                      }
+                    },
+                    child: ListTile(
+                      dense: true,
+                      leading: const Icon(Icons.speed, size: 20),
+                      title: const Text('本片播放倍速', style: titleStyle),
+                      trailing: Text('$speed 倍'),
+                    ),
+                  );
+                }),
                 ListTile(
                   dense: true,
                   onTap: () {

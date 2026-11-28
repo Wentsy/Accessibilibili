@@ -756,6 +756,7 @@ class VideoDetailController extends GetxController
       isVertical: isVertical.value,
       aid: aid,
       bvid: bvid,
+      videoPageTag: heroTag,
       cid: cid.value,
       autoplay: autoplay ?? _autoPlay.value,
       epid: isUgc ? null : epId,
@@ -1255,6 +1256,7 @@ class VideoDetailController extends GetxController
 
   @override
   void onClose() {
+    plPlayerController.restoreVideoSpeed(heroTag);
     cid.close();
     if (isFileSource) {
       cacheLocalProgress();
@@ -1272,6 +1274,7 @@ class VideoDetailController extends GetxController
   }
 
   void onReset({bool isStein = false}) {
+    plPlayerController.restoreVideoSpeed(heroTag);
     if (isFileSource) {
       cacheLocalProgress();
     }
