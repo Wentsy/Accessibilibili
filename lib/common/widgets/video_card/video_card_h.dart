@@ -25,8 +25,10 @@ class VideoCardH extends StatelessWidget {
     this.onTap,
     this.onViewLater,
     this.onRemove,
+    this.a11yReadingIdentifier,
   });
   final HorizontalVideoModel videoItem;
+  final String? a11yReadingIdentifier;
   final VoidCallback? onTap;
   final ValueChanged<int>? onViewLater;
   final VoidCallback? onRemove;
@@ -47,6 +49,7 @@ class VideoCardH extends StatelessWidget {
     final openVideo = onTap ?? () => pushVideoH(videoItem);
     return Semantics(
       container: true,
+      identifier: a11yReadingIdentifier,
       explicitChildNodes: false,
       excludeSemantics: true,
       label: '${videoItem.title}，UP主 ${videoItem.owner.name}，播放 ${videoItem.stat?.view ?? ''} 次$pubdatePart',

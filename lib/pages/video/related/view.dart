@@ -35,6 +35,8 @@ class _RelatedVideoPanelState extends State<RelatedVideoPanel> with GridMixin {
     );
   }
 
+  Key _cardKey(HotVideoItemModel item) => ValueKey(item.bvid ?? item.aid ?? item);
+
   Widget _buildBody(LoadingState<List<HotVideoItemModel>?> loadingState) {
     return switch (loadingState) {
       Loading() => gridSkeleton,
@@ -42,16 +44,21 @@ class _RelatedVideoPanelState extends State<RelatedVideoPanel> with GridMixin {
         response != null && response.isNotEmpty
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
+                findChildIndexCallback: (key) {
+                  final index = response.indexWhere((item) => _cardKey(item) == key);
+                  return index < 0 ? null : index;
+                },
                 itemBuilder: (context, index) {
                   final item = response[index];
-                  return KeyedSubtree(
-                    key: ValueKey('related-${item.bvid ?? index}'),
-                    child: VideoCardH(
+                  final id = item.bvid ?? item.aid ?? index;
+                  return VideoCardH(
+                    key: _cardKey(item),
+                    a11yReadingIdentifier:
+                        'a11y-read-reply|related-${widget.heroTag}|$id',
                     videoItem: item,
                     onRemove: () => _relatedController.loadingState
-                      ..value.data!.removeAt(index)
+                      ..value.data!.remove(item)
                       ..refresh(),
-                    ),
                   );
                 },
                 itemCount: response.length,

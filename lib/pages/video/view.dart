@@ -975,6 +975,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                           KeepAliveWrapper(
                             child: CustomScrollView(
                               key: const PageStorageKey(CommonIntroController),
+                              cacheExtent: _relatedReadingCacheExtent,
                               controller:
                                   videoDetailController.effectiveIntroScrollCtr,
                               slivers: [
@@ -1705,6 +1706,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   }
 
+  // Give VoiceOver adjacent grid rows before it reaches the viewport edge.
+  double? get _relatedReadingCacheExtent =>
+      Platform.isIOS && MediaQuery.accessibleNavigationOf(context)
+          ? MediaQuery.sizeOf(context).height * 8
+          : null;
+
   Widget videoIntro({
     double? width,
     double? height,
@@ -1718,6 +1725,10 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     Widget child = CustomScrollView(
       key: const PageStorageKey(CommonIntroController),
+      cacheExtent: needRelated && videoDetailController.isUgc &&
+              videoDetailController.showRelatedVideo
+          ? _relatedReadingCacheExtent
+          : null,
       controller: needCtr
           ? videoDetailController.effectiveIntroScrollCtr
           : null,
