@@ -18,6 +18,7 @@ import 'package:PiliPlus/models/common/video/source_type.dart';
 import 'package:PiliPlus/models_new/member_card_info/data.dart';
 import 'package:PiliPlus/models_new/relation/data.dart';
 import 'package:PiliPlus/models_new/video/video_ai_conclusion/model_result.dart';
+import 'package:PiliPlus/models_new/video/video_detail/data.dart';
 import 'package:PiliPlus/models_new/video/video_detail/dimension.dart';
 import 'package:PiliPlus/models_new/video/video_detail/episode.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart';
@@ -50,9 +51,13 @@ import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:get/get.dart';
 import 'package:material_ui/material_ui.dart';
 
+enum IntroLoadState { loading, retrying, ready, failed }
+
 class UgcIntroController extends CommonIntroController with ReloadMixin {
   late final RxBool expand;
-  final RxBool status = true.obs;
+  final introLoadState = IntroLoadState.loading.obs;
+  String? _loadingBvid;
+  int _introRequest = 0;
 
   // up主粉丝数
   final Rx<MemberCardInfoData> userStat = MemberCardInfoData().obs;
@@ -89,9 +94,39 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
   // 获取视频简介&分p
   @override
   Future<void> queryVideoIntro() async {
+    final requestedBvid = bvid;
+    if (_loadingBvid == requestedBvid) return;
+    _loadingBvid = requestedBvid;
+    final request = ++_introRequest;
+    bool isCurrent() => !isClosed && request == _introRequest && bvid == requestedBvid;
+
+    introLoadState.value = IntroLoadState.loading;
+    if (videoDetail.value.bvid != null && videoDetail.value.bvid != requestedBvid) {
+      videoDetail.value = VideoDetailData();
+    }
     queryVideoTags();
-    final res = await VideoHttp.videoIntro(bvid: bvid);
-    if (res case Success(:final response)) {
+    VideoDetailData? detail;
+    for (var attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        introLoadState.value = IntroLoadState.retrying;
+        await Future<void>.delayed(Duration(seconds: attempt));
+        if (!isCurrent()) return;
+      }
+      try {
+        final result = await VideoHttp.videoIntro(bvid: requestedBvid)
+            .timeout(const Duration(seconds: 10));
+        if (!isCurrent()) return;
+        final data = result.dataOrNull;
+        if (data != null && (data.bvid == requestedBvid || data.redirectUrl != null)) {
+          detail = data;
+          break;
+        }
+      } catch (_) {
+        if (!isCurrent()) return;
+      }
+    }
+    _loadingBvid = null;
+    if (detail case final response?) {
       if (response.redirectUrl != null &&
           videoDetailCtr.epId == null &&
           videoDetailCtr.seasonId == null) {
@@ -117,6 +152,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
           ..isPageReversed = currentDetail.isPageReversed;
       }
       videoDetail.value = response;
+      introLoadState.value = IntroLoadState.ready;
       try {
         if (videoDetailCtr.cover.value.isEmpty ||
             (videoDetailCtr.videoUrl.isNullOrEmpty &&
@@ -137,8 +173,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
       }
       queryUserStat(response.staff);
     } else {
-      res.toast();
-      status.value = false;
+      introLoadState.value = IntroLoadState.failed;
     }
 
     if (isLogin) {

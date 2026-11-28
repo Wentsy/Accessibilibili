@@ -44,13 +44,20 @@ class VideoCardH extends StatelessWidget {
     final bvid = videoItem.bvid;
     final pubdate = DateFormatUtils.a11yDateFormat(videoItem.pubdate);
     final pubdatePart = pubdate.isNotEmpty ? '，$pubdate發佈' : '';
+    final openVideo = onTap ?? () => pushVideoH(videoItem);
     return Semantics(
       container: true,
       explicitChildNodes: false,
       excludeSemantics: true,
       label: '${videoItem.title}，UP主 ${videoItem.owner.name}，播放 ${videoItem.stat?.view ?? ''} 次$pubdatePart',
       hint: '點兩下開啟影片。上滑有更多操作',
-      onDidGainAccessibilityFocus: () => a11yEnsureVisible(context),
+      onTap: openVideo,
+      onDidGainAccessibilityFocus: () => a11yEnsureVisible(
+        context,
+        nearestScrollableOnly: true,
+        scrollOnlyWhenOutside: true,
+      ),
+      onDidLoseAccessibilityFocus: () => cancelDeferredReplyFocus(context),
       customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
         CustomSemanticsAction(label: '分享'): () {
           showVideoShareDialog(
@@ -74,7 +81,7 @@ class VideoCardH extends StatelessWidget {
           InkWell(
             onLongPress: onLongPress,
             onSecondaryTap: PlatformUtils.isMobile ? null : onLongPress,
-            onTap: onTap ?? () => pushVideoH(videoItem),
+            onTap: openVideo,
             child: Padding(
               padding: const .symmetric(
                 horizontal: Style.safeSpace,

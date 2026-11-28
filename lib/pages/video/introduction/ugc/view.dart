@@ -106,6 +106,10 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
       sliver: Obx(() {
         final videoDetail = introController.videoDetail.value;
         final isLoading = videoDetail.bvid == null;
+        final richDescription = videoDetail.descV2
+            ?.map((part) => part.rawText ?? '').join() ?? '';
+        final hasRichDescription = richDescription.trim().isNotEmpty;
+        final description = hasRichDescription ? richDescription : videoDetail.desc ?? '';
         return SliverToBoxAdapter(
           child: TranslucentColumn(
             crossAxisAlignment: .start,
@@ -148,6 +152,37 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                   ),
                 ),
               ],
+              Obx(() {
+                final state = introController.introLoadState.value;
+                if (state == IntroLoadState.ready && description.trim().isNotEmpty) {
+                  return const SizedBox.shrink();
+                }
+                final message = switch (state) {
+                  IntroLoadState.loading => '正在載入簡介',
+                  IntroLoadState.retrying => '正在重試載入簡介',
+                  IntroLoadState.failed => '簡介載入失敗',
+                  IntroLoadState.ready => '這部影片目前沒有簡介文字',
+                };
+                return Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 8,
+                  children: [
+                    Text(message),
+                    if (state == IntroLoadState.failed || state == IntroLoadState.ready)
+                      TextButton.icon(
+                        onPressed: () {
+                          introController.queryVideoIntro();
+                          if (videoDetailCtr.videoUrl.isNullOrEmpty &&
+                              !videoDetailCtr.isQuerying) {
+                            videoDetailCtr.queryVideoUrl();
+                          }
+                        },
+                        icon: const Icon(Icons.refresh),
+                        label: const Text('重新載入簡介'),
+                      ),
+                  ],
+                );
+              }),
               const Divider(),
               if (!(isHorizontal && PlatformUtils.isDesktop))
                 Obx(() {
@@ -167,10 +202,6 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                       ),
                     );
                   }
-                  final descV2 = videoDetail.descV2;
-                  final description = descV2 != null && descV2.isNotEmpty
-                      ? descV2.map((part) => part.rawText ?? '').join()
-                      : videoDetail.desc ?? '';
                   return TextLinkRotor(
                     identifier: 'a11y-video-description-collapsed',
                     links: videoTextLinks(description, videoDetailCtr),
@@ -192,7 +223,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                   );
                 }),
               if (isHorizontal && PlatformUtils.isDesktop)
-                ..._infos(videoDetail)
+                ..._infos(videoDetail, description, hasRichDescription)
               else
                 Obx(
                   () => AnimatedHeightWidgetExt(
@@ -201,29 +232,10 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                     child: TranslucentColumn(
                       mainAxisSize: .min,
                       crossAxisAlignment: .start,
-                      children: _infos(videoDetail),
+                      children: _infos(videoDetail, description, hasRichDescription),
                     ),
                   ),
                 ),
-              Obx(
-                () => introController.status.value
-                    ? const SizedBox.shrink()
-                    : Center(
-                        child: TextButton.icon(
-                          icon: const Icon(Icons.refresh),
-                          onPressed: () {
-                            introController
-                              ..status.value = true
-                              ..queryVideoIntro();
-                            if (videoDetailCtr.videoUrl.isNullOrEmpty &&
-                                !videoDetailCtr.isQuerying) {
-                              videoDetailCtr.queryVideoUrl();
-                            }
-                          },
-                          label: const Text("点此重新加载"),
-                        ),
-                      ),
-              ),
               // 合集
               if (!isLoading &&
                   videoDetail.ugcSeason != null &&
@@ -316,11 +328,11 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
     );
   }
 
-  List<Widget> _infos(VideoDetailData videoDetail) {
-    final descV2 = videoDetail.descV2;
-    final description = descV2 != null && descV2.isNotEmpty
-        ? descV2.map((part) => part.rawText ?? '').join()
-        : videoDetail.desc ?? '';
+  List<Widget> _infos(
+    VideoDetailData videoDetail,
+    String description,
+    bool hasRichDescription,
+  ) {
     return [
       const SizedBox(height: 8, width: double.infinity),
       if (description.isNotEmpty)
@@ -334,8 +346,8 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
             label: Platform.isIOS ? description : null,
             onDidGainAccessibilityFocus: focusLinks,
             child: SelectionText.rich(
-              descV2 != null && descV2.isNotEmpty
-                  ? buildDesc(descV2)
+              hasRichDescription
+                  ? buildDesc(videoDetail.descV2!)
                   : TextSpan(text: description),
               style: const TextStyle(height: 1.4),
             ),
