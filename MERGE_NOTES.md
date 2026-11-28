@@ -1,4 +1,4 @@
-> 目前影片頁穩定基準為 2026-11-28 的 `9b3e703`。同步官方 PiliPlus 前請先讀[目前無障礙穩定基準](docs/CURRENT_ACCESSIBILITY_BASELINE.md)與[影片頁合併對照](docs/VIDEO_PAGE_BASELINE.md)。下方保留上次官方同步的歷史紀錄。
+> 目前影片頁穩定基準為 2026-11-29 的 `0d5e012`。同步官方 PiliPlus 前請先讀[目前無障礙穩定基準](docs/CURRENT_ACCESSIBILITY_BASELINE.md)與[影片頁合併對照](docs/VIDEO_PAGE_BASELINE.md)。下方保留上次官方同步的歷史紀錄。
 
 # 上游同步進度（PiliPlus 2.1.6.2 / main 到 2026-10-22）
 
