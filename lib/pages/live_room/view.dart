@@ -1147,6 +1147,8 @@ class _LiveDanmakuState extends State<LiveDanmaku> {
             : 0,
         duration: const Duration(milliseconds: 100),
         child: DanmakuScreen<DanmakuExtra>(
+          exposeSemantics: plPlayerController.enableShowLiveDanmaku.value &&
+              plPlayerController.danmakuOpacity.value > 0,
           createdController: (e) {
             widget.liveRoomController.danmakuController =
                 plPlayerController.danmakuController = e;

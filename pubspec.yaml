@@ -54,9 +54,8 @@ dependencies:
       path: cached_network_image
       ref: develop
   canvas_danmaku:
-    git:
-      url: https://github.com/bggRGjQaUbCoE/canvas_danmaku.git
-      ref: main
+    # Based on bggRGjQaUbCoE/canvas_danmaku at 275046d.
+    path: packages/canvas_danmaku
   catcher_2:
     git:
       url: https://github.com/My-Responsitories/catcher_2.git

@@ -181,6 +181,8 @@ class _PlDanmakuState extends State<PlDanmaku> {
             : 0,
         duration: const Duration(milliseconds: 100),
         child: DanmakuScreen<DanmakuExtra>(
+          exposeSemantics: playerController.enableShowDanmaku.value &&
+              playerController.danmakuOpacity.value > 0,
           createdController: (e) {
             playerController.danmakuController = _controller = e;
           },
