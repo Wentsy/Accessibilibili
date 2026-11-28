@@ -1197,7 +1197,36 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     itemBuilder: _videoMenuItems,
   );
 
+  Future<void> _chooseCurrentVideoSpeed() async {
+    final detail = videoDetailController;
+    final video = (detail.bvid, detail.cid.value);
+    final player = detail.plPlayerController;
+    final current = player.playbackSpeed;
+    final speed = await showDialog<double>(
+      context: context,
+      builder: (dialogContext) => SimpleDialog(
+        title: const Text('本片播放倍速'),
+        children: [
+          for (final rate in player.speedList)
+            ListTile(
+              title: Text('$rate 倍'),
+              selected: rate == current,
+              trailing: rate == current ? const Icon(Icons.check) : null,
+              onTap: () => Navigator.pop(dialogContext, rate),
+            ),
+        ],
+      ),
+    );
+    if (speed != null && mounted && video == (detail.bvid, detail.cid.value)) {
+      await player.setCurrentVideoSpeed(detail.heroTag, speed);
+    }
+  }
+
   List<PopupMenuEntry> _videoMenuItems(BuildContext context) => [
+      PopupMenuItem(
+        onTap: _chooseCurrentVideoSpeed,
+        child: Text('本片播放倍速，目前 ${videoDetailController.plPlayerController.playbackSpeed} 倍'),
+      ),
       if (Platform.isIOS)
         PopupMenuItem(
           onTap: () => videoDetailController.onSaveToPhotos(this.context),

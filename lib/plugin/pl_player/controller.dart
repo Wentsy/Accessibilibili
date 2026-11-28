@@ -110,6 +110,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   int _playerCount = 0;
 
   late double lastPlaybackSpeed = 1.0;
+  ({String owner, double speed})? _speedBeforeVideoOverride;
   final RxDouble _playbackSpeed = Pref.playSpeedDefault.obs;
   late final RxDouble _longPressSpeed = Pref.longPressSpeedDefault.obs;
 
@@ -686,7 +687,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   // 获取实例 传参
   static PlPlayerController getInstance({bool isLive = false}) {
     // 如果实例尚未创建，则创建一个新实例
-    return (_instance ??= PlPlayerController._())
+    final controller = _instance ??= PlPlayerController._();
+    controller.restoreVideoSpeed();
+    return controller
       ..isLive = isLive
       .._playerCount += 1;
   }
@@ -751,6 +754,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     // 记录历史记录
     int? aid,
     String? bvid,
+    String? videoPageTag,
     int? cid,
     int? epid,
     int? seasonId,
@@ -767,6 +771,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       if (_liveReconnect.isRunning) {
         // Finish an already-started reopen before loading another room/source.
         await _audioTransitions.run(() async {});
+      }
+      if (_speedBeforeVideoOverride case final original? when original.owner != videoPageTag) {
+        restoreVideoSpeed();
       }
       this.isLive = isLive;
       _videoType = videoType ?? VideoType.ugc;
@@ -1291,13 +1298,27 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
+  Future<void> setCurrentVideoSpeed(String owner, double speed) {
+    _speedBeforeVideoOverride ??= (owner: owner, speed: playbackSpeed);
+    return setPlaybackSpeed(speed);
+  }
+
+  void restoreVideoSpeed([String? owner]) {
+    final original = _speedBeforeVideoOverride;
+    if (original == null || (owner != null && owner != original.owner)) return;
+    _speedBeforeVideoOverride = null;
+    longPressStatus.value = false;
+    unawaited(setPlaybackSpeed(original.speed));
+    lastPlaybackSpeed = original.speed;
+  }
+
   /// 设置倍速
   Future<void> setPlaybackSpeed(double speed) async {
     lastPlaybackSpeed = playbackSpeed;
 
-    if (speed == _videoPlayerController?.state.rate) return;
+    if (speed == playbackSpeed && speed == _videoPlayerController?.state.rate) return;
 
-    await _videoPlayerController?.setRate(speed);
+    final rateChange = _videoPlayerController?.setRate(speed);
     _playbackSpeed.value = speed;
     _updateBufferForPlaybackSpeed(speed);
     if (danmakuController != null) {
@@ -1310,6 +1331,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
         );
       } catch (_) {}
     }
+    await rateChange;
   }
 
   // 还原默认速度
