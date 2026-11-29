@@ -47,16 +47,15 @@ void voiceOverPageEdge(bool forward, void Function()? action) {
   action?.call();
 }
 
-void announceVerticalPage(ScrollPosition position, bool forward) {
-  final direction = forward ? '往下翻頁' : '往回翻頁';
+void announceVerticalPage(ScrollPosition position) {
   final range = position.maxScrollExtent - position.minScrollExtent;
-  var message = direction;
+  String? message;
   if (range.isFinite && range > 0) {
     final offset = position.axisDirection == AxisDirection.up
         ? position.maxScrollExtent - position.pixels
         : position.pixels - position.minScrollExtent;
     final percent = (100 * offset / range).clamp(0, 100).round();
-    message = '$direction，$percent%';
+    message = '$percent%';
   }
   notifyIosVoiceOverPageScrolled(announcement: message);
 }

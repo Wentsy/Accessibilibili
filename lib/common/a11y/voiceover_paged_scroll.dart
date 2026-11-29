@@ -75,7 +75,7 @@ class VoiceOverPagedScroll extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           curve: Curves.easeOutCubic,
         )
-        .whenComplete(() => announceVerticalPage(position, forward));
+        .whenComplete(() => announceVerticalPage(position));
   }
 
   @override

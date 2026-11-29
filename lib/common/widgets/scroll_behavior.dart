@@ -127,7 +127,7 @@ class _VoiceOverGlobalScrollBridge extends StatelessWidget {
             duration: const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
           )
-          .whenComplete(() => announceVerticalPage(position, forward));
+          .whenComplete(() => announceVerticalPage(position));
       return;
     }
 
@@ -143,7 +143,7 @@ class _VoiceOverGlobalScrollBridge extends StatelessWidget {
     );
     Future<void>.delayed(
       const Duration(milliseconds: 120),
-      () => notifyIosVoiceOverPageScrolled(announcement: forward ? '往下翻頁' : '往回翻頁'),
+      notifyIosVoiceOverPageScrolled,
     );
   }
 
