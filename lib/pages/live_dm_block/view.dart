@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
@@ -35,7 +36,7 @@ class _LiveDmBlockPageState extends State<LiveDmBlockPage> {
         Tab(text: '关键词'),
         Tab(text: '用户'),
       ],
-    );
+    ).withVoiceOverTabs();
 
     Widget view = tabBarView(
       hitTestBehavior: .translucent,

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -225,7 +226,7 @@ class _EpisodePanelState extends State<EpisodePanel>
               tabs: widget.list.map((item) => Tab(text: item.title)).toList(),
               dividerHeight: 1,
               dividerColor: theme.dividerColor.withValues(alpha: 0.1),
-            ),
+            ).withVoiceOverTabs(),
           Expanded(child: enableSlide ? slideList(theme) : buildList(theme)),
         ],
       ),
@@ -247,7 +248,7 @@ class _EpisodePanelState extends State<EpisodePanel>
             widget.list[index].episodes,
           ),
         ),
-      );
+      ).withVoiceOverTabs();
     }
     return _buildBody(theme, 0, _getCurrEpisodes);
   }

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
@@ -159,7 +160,7 @@ class _BubblePageState extends State<BubblePage>
                   }
                 },
                 tabs: tabs.map((item) => Tab(text: item.name!)).toList(),
-              ),
+              ).withVoiceOverTabs(),
               Expanded(
                 child: tabBarView(
                   controller: _controller.tabController,

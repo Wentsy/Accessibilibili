@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:io';
 
 import 'package:PiliPlus/common/style.dart';
@@ -393,13 +394,17 @@ class _MainAppState extends PopScopeState<MainApp>
       padding = .only(top: _padding.top, right: _padding.right);
     }
 
-    child = Material(
+    child = voiceOverTabs(
+      index: () => _mainController.selectedIndex.value,
+      length: _mainController.navigationBars.length,
+      select: _mainController.setIndex,
+      child: Material(
       child: MainLayout(
         sideBar: sideBar,
         bottomNav: bottomNav,
         body: Padding(padding: padding, child: child),
       ),
-    );
+    ));
 
     if (PlatformUtils.isMobile) {
       return AnnotatedRegion<SystemUiOverlayStyle>(

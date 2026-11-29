@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show tabBarScrollPhysics;
@@ -74,7 +75,7 @@ class _IntroDetailState extends State<PgcIntroPanel>
                       }
                     }
                   },
-                ),
+                ).withVoiceOverTabs(),
               ),
               IconButton(
                 tooltip: '关闭',
@@ -105,7 +106,7 @@ class _IntroDetailState extends State<PgcIntroPanel>
           mediaId: widget.item.mediaId,
         ),
       ],
-    );
+    ).withVoiceOverTabs();
   }
 
   Widget _buildInfo(ThemeData theme) {

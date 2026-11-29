@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:math';
 
 import 'package:PiliPlus/common/style.dart';
@@ -150,7 +151,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                                   );
                                 },
                               ).toList(),
-                            ),
+                            ).withVoiceOverTabs(),
                           ),
                         ],
                       ),
@@ -183,7 +184,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                               },
                             );
                           }).toList(),
-                        ),
+                        ).withVoiceOverTabs(),
                       ),
                     ],
                   ),
@@ -273,7 +274,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                                       }
                                     } catch (_) {}
                                   },
-                                ),
+                                ).withVoiceOverTabs(),
                               ),
                               Expanded(
                                 child: tabBarView(

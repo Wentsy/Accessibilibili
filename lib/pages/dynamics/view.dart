@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/dynamic/dynamics_type.dart';
@@ -196,7 +197,7 @@ class _DynamicsPageState extends CommonPageState<DynamicsPage>
                     _dynamicsController.animateToTop();
                   }
                 },
-              ),
+              ).withVoiceOverTabs(),
             ),
             actions,
           ],

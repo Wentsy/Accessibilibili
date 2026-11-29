@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -144,7 +145,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                                     } catch (_) {}
                                   }
                                 },
-                              ),
+                              ).withVoiceOverTabs(),
                               Expanded(
                                 child: tabBarView(
                                   children: [

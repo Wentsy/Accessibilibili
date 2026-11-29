@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
@@ -209,7 +210,7 @@ class _FollowPageState extends State<FollowPage>
                   } catch (_) {}
                 }
               },
-            ),
+            ).withVoiceOverTabs(),
           ),
           Expanded(
             child: tabBarView(

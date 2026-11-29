@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
@@ -87,7 +88,7 @@ class _LiveSearchPageState extends State<LiveSearchPage> {
                       }
                     }
                   },
-                ),
+                ).withVoiceOverTabs(),
                 Expanded(
                   child: tabBarView(
                     controller: _controller.tabController,

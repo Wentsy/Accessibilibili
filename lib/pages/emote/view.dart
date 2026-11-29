@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/a11y/a11y_action_feedback.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/emote_tooltip.dart';
@@ -218,7 +219,7 @@ class _EmotePanelState extends State<EmotePanel>
                                 ),
                               )
                               .toList(),
-                        ),
+                        ).withVoiceOverTabs(),
                       ),
                     ],
                   ),

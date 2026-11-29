@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/hit_test.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
 import 'package:PiliPlus/models/common/member/contribute_type.dart';
@@ -85,14 +86,14 @@ class _MemberContributeState extends State<MemberContribute>
                       const TextStyle(fontSize: 14),
                   labelColor: theme.colorScheme.onSecondaryContainer,
                   unselectedLabelColor: theme.colorScheme.outline,
-                ),
+                ).withVoiceOverTabs(),
               ),
               Expanded(
                 child: TabBarView(
                   physics: const NeverScrollableScrollPhysics(),
                   controller: _controller.tabController,
                   children: _controller.items!.map(_getPageFromType).toList(),
-                ),
+                ).withVoiceOverTabs(),
               ),
             ],
           )

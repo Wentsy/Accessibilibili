@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:ui' show SemanticsRole;
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_height_widget.dart';
@@ -159,7 +160,7 @@ class _HomePageState extends CommonPageState<HomePage>
     } else {
       tabBar = const SizedBox(height: 6);
     }
-    return Column(
+    return voiceOverTabController(_homeController.tabController, Column(
       children: [
         if (!_mainController.useSideBar &&
             MediaQuery.sizeOf(context).isPortrait)
@@ -176,7 +177,7 @@ class _HomePageState extends CommonPageState<HomePage>
           ),
         ),
       ],
-    );
+    ));
   }
 
   Widget customAppBar() {

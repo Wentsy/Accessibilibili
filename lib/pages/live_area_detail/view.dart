@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -99,7 +100,7 @@ class _LiveAreaDetailPageState extends State<LiveAreaDetailPage> {
                               }
                             } catch (_) {}
                           },
-                        ),
+                        ).withVoiceOverTabs(),
                       ),
                       iconButton(
                         iconSize: 20,

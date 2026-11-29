@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/skeleton/msg_feed_top.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
@@ -76,7 +77,7 @@ class _BlackListPageState extends State<BlackListPage>
           TabBar(
             controller: _tabController,
             tabs: _BlockType.values.map((e) => Tab(text: e.label)).toList(),
-          ),
+          ).withVoiceOverTabs(),
           Expanded(
             child: tabBarView(
               controller: _tabController,

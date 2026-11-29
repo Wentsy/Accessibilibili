@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:math';
 import 'package:PiliPlus/common/widgets/emote_tooltip.dart';
 
@@ -193,7 +194,7 @@ class _LiveEmotePanelState extends State<LiveEmotePanel>
                           ),
                         )
                         .toList(),
-                  ),
+                  ).withVoiceOverTabs(),
                   SizedBox(height: MediaQuery.viewPaddingOf(context).bottom),
                 ],
               )

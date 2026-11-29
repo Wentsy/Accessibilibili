@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
@@ -88,7 +89,7 @@ class _LiveAreaPageState extends State<LiveAreaPage> {
                     tabAlignment: TabAlignment.start,
                     controller: _controller.tabController,
                     tabs: response.map((e) => Tab(text: e.name)).toList(),
-                  ),
+                  ).withVoiceOverTabs(),
                   Expanded(
                     child: tabBarView(
                       controller: _controller.tabController,

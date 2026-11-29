@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:io' show Platform;
 import 'dart:math';
 
@@ -1395,7 +1396,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     Widget tabBar() {
       final flag = !needIndicator || tabs.length == 1;
-      return TabBar(
+      final bar = TabBar(
         padding: .zero,
         dividerHeight: 0,
         labelPadding: .zero,
@@ -1447,6 +1448,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           }
         }).toList(),
       );
+      return needIndicator ? voiceOverTabController(videoDetailController.tabCtr, bar) : bar;
     }
 
     return Column(

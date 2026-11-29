@@ -808,9 +808,9 @@ private enum VoiceOverFeedScrollBridge {
         UIAccessibility.isVoiceOverRunning,
         !VoiceOverReplyReadingBridge.forwardingReadAll,
         let direction = UIAccessibilityScrollDirection(rawValue: rawDirection),
-        direction == .up || direction == .down,
+        [.up, .down, .left, .right].contains(direction),
         let receiver = object as? NSObject,
-        let target = feedWrapper(from: receiver),
+        let target = feedWrapper(from: receiver, horizontal: direction == .left || direction == .right),
         target !== receiver,
         let targetMethod = class_getInstanceMethod(type(of: target), selector)
       else {
@@ -846,12 +846,20 @@ private enum VoiceOverFeedScrollBridge {
     class_replaceMethod(targetClass, selector, imp_implementationWithBlock(block), types)
   }
 
-  private static func feedWrapper(from receiver: NSObject) -> NSObject? {
+  private static func feedWrapper(from receiver: NSObject, horizontal: Bool) -> NSObject? {
     var current = objectValue(receiver, "semanticsObject") as? NSObject ?? receiver
     var refreshTarget: NSObject?
     var seen = Set<ObjectIdentifier>()
     for _ in 0..<64 {
       guard seen.insert(ObjectIdentifier(current)).inserted else { break }
+      if horizontal {
+        if (current as? UIAccessibilityElement)?.accessibilityIdentifier == "a11y-tabs" {
+          return current
+        }
+        guard let parent = objectValue(current, "parent") as? NSObject else { break }
+        current = parent
+        continue
+      }
       // With scroll metrics Flutter exposes a UIScrollView as nativeAccessibility;
       // the identifier still belongs to its backing SemanticsObject.
       if let element = current as? UIAccessibilityElement,
