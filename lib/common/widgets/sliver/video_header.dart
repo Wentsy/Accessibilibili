@@ -54,7 +54,7 @@ class RenderVideoHeader extends RenderSliverPinnedDynamicHeader {
     final scrollOffset = constraints.scrollOffset;
     final offset = scrollOffset - (maxExtent - minVideoHeight);
     final scrollRatio = clampDouble(
-      offset.toPrecision(2) / (minVideoHeight - kToolbarHeight).toPrecision(2),
+      offset.toPrecision(2) / (minVideoHeight - minExtent).toPrecision(2),
       0.0,
       1.0,
     );

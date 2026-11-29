@@ -8,6 +8,7 @@ import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
 import 'package:PiliPlus/common/widgets/route_aware_mixin.dart';
+import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart'
@@ -564,7 +565,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   videoDetailController.refreshPage();
                 });
               }
-              return pinnedHeight;
+              return min(maxHeight, pinnedHeight + _progressStripHeight);
             },
             headerSliverBuilder: (context, innerBoxIsScrolled) {
               final height = isFullScreen || !isPortrait
@@ -575,20 +576,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   : videoDetailController.videoHeight;
               return [
                 VideoHeader(
-                  minExtent: kToolbarHeight,
-                  maxExtent: height,
-                  minVideoHeight: videoDetailController.minVideoHeight,
+                  minExtent: kToolbarHeight + _progressStripHeight,
+                  maxExtent: min(maxHeight, height + _progressStripHeight),
+                  minVideoHeight: videoDetailController.minVideoHeight + _progressStripHeight,
                   onScrollRatioChanged: videoDetailController.scrollRatio.call,
-                  child: Stack(
-                    clipBehavior: .none,
-                    children: [
-                      SizedBox(
-                        width: maxWidth,
-                        height: height,
-                        child: videoPlayer(width: maxWidth, height: height),
-                      ),
-                      _buildHeaderOverlay(),
-                    ],
+                  child: videoPlayer(
+                    width: maxWidth,
+                    height: min(maxHeight, height + _progressStripHeight),
+                    headerOverlay: true,
                   ),
                 ),
               ];
@@ -1556,7 +1551,59 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   }
 
-  Widget videoPlayer({required double width, required double height}) {
+  double get _progressStripHeight =>
+      Platform.isIOS && MediaQuery.accessibleNavigationOf(context) ? 44.0 : 0.0;
+
+  Widget videoPlayer({
+    required double width,
+    required double height,
+    bool headerOverlay = false,
+  }) {
+    final stripHeight = _progressStripHeight;
+    final contentHeight = max(0.0, height - stripHeight);
+    final content = Stack(
+      clipBehavior: Clip.none,
+      children: [
+        SizedBox(
+          width: width,
+          height: contentHeight,
+          child: _videoSurface(width: width, height: contentHeight),
+        ),
+        if (headerOverlay) _buildHeaderOverlay(),
+      ],
+    );
+    if (stripHeight == 0) return content;
+    final player = videoDetailController.plPlayerController;
+    return Column(
+      children: [
+        Container(
+          height: stripHeight,
+          color: Colors.black,
+          padding: const EdgeInsets.symmetric(horizontal: 12),
+          child: Obx(() => ProgressBar(
+            progress: player.progress,
+            buffered: player.buffered.value,
+            total: player.duration.value,
+            baseBarColor: Colors.white24,
+            bufferedBarColor: Colors.white54,
+            progressBarColor: Colors.white,
+            thumbColor: Colors.white,
+            thumbGlowColor: Colors.white24,
+            thumbRadius: 7,
+            onDragStart: (details) => player.onSeekStart(details.seconds),
+            onDragUpdate: (details) => player.seekPosition.value = details.seconds,
+            onSeek: (milliseconds) {
+              player.onSeekEnd();
+              player.seekTo(Duration(milliseconds: milliseconds), isSeek: false);
+            },
+          )),
+        ),
+        Flexible(child: content),
+      ],
+    );
+  }
+
+  Widget _videoSurface({required double width, required double height}) {
     final isFullScreen = this.isFullScreen;
     return Stack(
       clipBehavior: Clip.none,

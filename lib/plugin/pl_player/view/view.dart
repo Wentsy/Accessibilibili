@@ -744,7 +744,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
       /// 播放速度
       BottomControlType.speed => Obx(
         () => PopupMenuButton<double>(
-          tooltip: '播放速度，目前 \${plPlayerController.playbackSpeed} 倍',
+          tooltip: '',
           requestFocus: false,
           initialValue: plPlayerController.playbackSpeed,
           color: Colors.black.withValues(alpha: 0.8),
@@ -770,7 +770,7 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
             child: Text(
               "${plPlayerController.playbackSpeed}X",
               style: const TextStyle(color: Colors.white, fontSize: 13),
-              semanticsLabel: "${plPlayerController.playbackSpeed}倍速",
+              semanticsLabel: "播放速度，目前 ${plPlayerController.playbackSpeed} 倍",
             ),
           ),
         ),
@@ -1738,21 +1738,24 @@ class _PLVideoPlayerState extends State<PLVideoPlayer>
                     alignment: Alignment.bottomCenter,
                     children: [
                       Obx(
-                        () => ProgressBar(
-                          progress: plPlayerController.progress,
-                          buffered: plPlayerController.buffered.value,
-                          total: plPlayerController.duration.value,
-                          progressBarColor: primary,
-                          baseBarColor: const Color(0x33FFFFFF),
-                          bufferedBarColor: bufferedBarColor,
-                          thumbColor: primary,
-                          thumbGlowColor: thumbGlowColor,
-                          barHeight: 3.5,
-                          thumbRadius: 2.5,
-                          // 🔴 無障礙修復：VoiceOver 上下滑調進度（±5%）必須接 onSeek 才會真的跳轉
-                          onSeek: (milliseconds) => plPlayerController.seekTo(
-                            Duration(milliseconds: milliseconds),
-                            isSeek: false,
+                        () => ExcludeSemantics(
+                          excluding: Platform.isIOS && MediaQuery.accessibleNavigationOf(context),
+                          child: ProgressBar(
+                            progress: plPlayerController.progress,
+                            buffered: plPlayerController.buffered.value,
+                            total: plPlayerController.duration.value,
+                            progressBarColor: primary,
+                            baseBarColor: const Color(0x33FFFFFF),
+                            bufferedBarColor: bufferedBarColor,
+                            thumbColor: primary,
+                            thumbGlowColor: thumbGlowColor,
+                            barHeight: 3.5,
+                            thumbRadius: 2.5,
+                            // 🔴 無障礙修復：VoiceOver 上下滑調進度（±5%）必須接 onSeek 才會真的跳轉
+                            onSeek: (milliseconds) => plPlayerController.seekTo(
+                              Duration(milliseconds: milliseconds),
+                              isSeek: false,
+                            ),
                           ),
                         ),
                       ),

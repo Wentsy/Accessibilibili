@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:PiliPlus/common/widgets/progress_bar/audio_video_progress_bar.dart';
 import 'package:PiliPlus/common/widgets/progress_bar/segment_progress_bar.dart';
 import 'package:PiliPlus/pages/video/controller.dart';
@@ -68,21 +70,24 @@ class BottomControl extends StatelessWidget {
                   alignment: Alignment.bottomCenter,
                   children: [
                     Obx(
-                      () => ProgressBar(
-                        progress: controller.progress,
-                        buffered: controller.buffered.value,
-                        total: controller.duration.value,
-                        progressBarColor: primary,
-                        baseBarColor: const Color(0x33FFFFFF),
-                        bufferedBarColor: bufferedBarColor,
-                        thumbColor: primary,
-                        thumbGlowColor: thumbGlowColor,
-                        barHeight: 3.5,
-                        thumbRadius: 7,
-                        thumbGlowRadius: 25,
-                        onDragStart: onDragStart,
-                        onDragUpdate: onDragUpdate,
-                        onSeek: onSeek,
+                      () => ExcludeSemantics(
+                        excluding: Platform.isIOS && MediaQuery.accessibleNavigationOf(context),
+                        child: ProgressBar(
+                          progress: controller.progress,
+                          buffered: controller.buffered.value,
+                          total: controller.duration.value,
+                          progressBarColor: primary,
+                          baseBarColor: const Color(0x33FFFFFF),
+                          bufferedBarColor: bufferedBarColor,
+                          thumbColor: primary,
+                          thumbGlowColor: thumbGlowColor,
+                          barHeight: 3.5,
+                          thumbRadius: 7,
+                          thumbGlowRadius: 25,
+                          onDragStart: onDragStart,
+                          onDragUpdate: onDragUpdate,
+                          onSeek: onSeek,
+                        ),
                       ),
                     ),
                     if (controller.enableBlock &&
