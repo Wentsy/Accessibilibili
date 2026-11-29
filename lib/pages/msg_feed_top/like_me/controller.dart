@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/a11y_action_feedback.dart';
 import 'package:PiliPlus/common/widgets/pair.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/msg.dart';
@@ -53,8 +54,37 @@ class LikeMeController
     return true;
   }
 
+  Future<void> onA11yLoadMore() async {
+    if (isLoading) {
+      a11yActionFeedback(message: '正在載入，請稍候');
+      return;
+    }
+    if (!loadingState.value.isSuccess) {
+      await onVoiceOverRefresh();
+      return;
+    }
+    if (isEnd) {
+      a11yActionFeedback(message: '沒有更多內容');
+      return;
+    }
+    final previous = loadingState.value;
+    a11yActionFeedback(message: '正在載入更多');
+    try {
+      await onLoadMore();
+      if (isClosed) return;
+      final message = identical(previous, loadingState.value)
+          ? '載入失敗，請再試一次'
+          : isEnd ? '已載入到最後一頁' : '載入完成';
+      a11yActionFeedback(message: message);
+    } catch (_) {
+      if (!isClosed) a11yActionFeedback(message: '載入失敗，請再試一次');
+    }
+  }
+
   @override
   Future<void> onRefresh() {
+    if (isLoading) return Future.value();
+    isEnd = false;
     cursor = null;
     cursorTime = null;
     return super.onRefresh();
