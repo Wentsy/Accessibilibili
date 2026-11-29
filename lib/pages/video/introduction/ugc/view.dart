@@ -163,25 +163,7 @@ class _UgcIntroPanelState extends State<UgcIntroPanel> {
                   IntroLoadState.failed => '簡介載入失敗',
                   IntroLoadState.ready => '這部影片目前沒有簡介文字',
                 };
-                return Wrap(
-                  crossAxisAlignment: WrapCrossAlignment.center,
-                  spacing: 8,
-                  children: [
-                    Text(message),
-                    if (state == IntroLoadState.failed || state == IntroLoadState.ready)
-                      TextButton.icon(
-                        onPressed: () {
-                          introController.queryVideoIntro();
-                          if (videoDetailCtr.videoUrl.isNullOrEmpty &&
-                              !videoDetailCtr.isQuerying) {
-                            videoDetailCtr.queryVideoUrl();
-                          }
-                        },
-                        icon: const Icon(Icons.refresh),
-                        label: const Text('重新載入簡介'),
-                      ),
-                  ],
-                );
+                return Text(message);
               }),
               const Divider(),
               if (!(isHorizontal && PlatformUtils.isDesktop))

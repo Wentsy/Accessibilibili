@@ -1,6 +1,11 @@
 import 'dart:io' show Platform;
 import 'dart:math';
 
+import 'package:PiliPlus/common/a11y/a11y_action_feedback.dart';
+import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
+import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart' show refreshIndicator;
+import 'package:PiliPlus/pages/video/related/controller.dart';
+import 'package:PiliPlus/utils/extension/get_ext.dart';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/custom_icon.dart';
@@ -968,17 +973,21 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                           localIntroPanel()
                         else if (showIntro)
                           KeepAliveWrapper(
-                            child: CustomScrollView(
-                              key: const PageStorageKey(CommonIntroController),
-                              cacheExtent: _relatedReadingCacheExtent,
-                              controller:
-                                  videoDetailController.effectiveIntroScrollCtr,
-                              slivers: [
-                                RelatedVideoPanel(
-                                  key: videoRelatedKey,
-                                  heroTag: heroTag,
-                                ),
-                              ],
+                            child: _refreshableIntro(
+                              CustomScrollView(
+                                key: const PageStorageKey(CommonIntroController),
+                                physics: platformAlwaysClampingPhysics,
+                                cacheExtent: _relatedReadingCacheExtent,
+                                controller:
+                                    videoDetailController.effectiveIntroScrollCtr,
+                                slivers: [
+                                  RelatedVideoPanel(
+                                    key: videoRelatedKey,
+                                    heroTag: heroTag,
+                                  ),
+                                ],
+                              ),
+                              videoRelatedKey,
                             ),
                           ),
                         if (videoDetailController.showReply) videoReplyPanel(),
@@ -1788,6 +1797,51 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           ? MediaQuery.sizeOf(context).height * 8
           : null;
 
+  String? _refreshingIntroFor;
+
+  Future<void> _refreshVideoIntro() async {
+    final video = videoDetailController.bvid;
+    if (_refreshingIntroFor == video) return;
+    _refreshingIntroFor = video;
+    final announce = MediaQuery.accessibleNavigationOf(context);
+    try {
+      final related = videoDetailController.showRelatedVideo
+          ? Get.putOrFind(() => RelatedController(bvid: video, autoQuery: false), tag: heroTag)
+          : null;
+      if (related != null) related.bvid = video;
+      if (announce) a11yActionFeedback(message: '正在重新整理');
+      if ((videoDetailController.videoUrl ?? '').isEmpty &&
+          !videoDetailController.isQuerying) {
+        videoDetailController.queryVideoUrl();
+      }
+      await Future.wait([
+        ugcIntroController.queryVideoIntro(refresh: true),
+        if (related != null) related.queryData(),
+      ]);
+      if (!mounted || videoDetailController.bvid != video || !announce) return;
+      final success = ugcIntroController.introLoadState.value == IntroLoadState.ready &&
+          (related?.loadingState.value.isSuccess ?? true);
+      a11yActionFeedback(message: success ? '重新整理完成' : '部分資料載入失敗，可再下滑重新整理');
+    } finally {
+      if (_refreshingIntroFor == video) _refreshingIntroFor = null;
+    }
+  }
+
+  Widget _refreshableIntro(Widget child, GlobalKey sliverKey) {
+    return refreshIndicator(
+      onRefresh: _refreshVideoIntro,
+      child: VoiceOverPagedScroll(
+        nativeFeedScroll: true,
+        positionForGesture: () {
+          final sliver = sliverKey.currentContext;
+          return sliver == null ? null : Scrollable.maybeOf(sliver)?.position;
+        },
+        onScrollBackwardAtStart: _refreshVideoIntro,
+        child: child,
+      ),
+    );
+  }
+
   Widget videoIntro({
     double? width,
     double? height,
@@ -1808,7 +1862,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       controller: needCtr
           ? videoDetailController.effectiveIntroScrollCtr
           : null,
-      physics: !needCtr ? platformAlwaysClampingPhysics : null,
+      physics: videoDetailController.isUgc || !needCtr ? platformAlwaysClampingPhysics : null,
       slivers: [
         if (videoDetailController.isUgc) ...[
           UgcIntroPanel(
@@ -1856,6 +1910,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         ),
       ],
     );
+
+    if (videoDetailController.isUgc) child = _refreshableIntro(child, videoIntroKey);
 
     if (videoDetailController.isPlayAll) {
       child = IntroLayout(

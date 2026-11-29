@@ -8,6 +8,7 @@ class VoiceOverPagedScroll extends StatelessWidget {
   const VoiceOverPagedScroll({
     super.key,
     this.controller,
+    this.positionForGesture,
     required this.child,
     this.pageFraction = 0.85,
     this.onScrollBackwardAtStart,
@@ -18,6 +19,7 @@ class VoiceOverPagedScroll extends StatelessWidget {
   });
 
   final ScrollController? controller;
+  final ScrollPosition? Function()? positionForGesture;
   final Widget child;
   final double pageFraction;
   final VoidCallback? onScrollBackwardAtStart;
@@ -31,18 +33,26 @@ class VoiceOverPagedScroll extends StatelessWidget {
   final bool replyScrollMetrics;
 
   void _page(BuildContext context, {required bool forward}) {
-    final scrollController =
-        controller ?? PrimaryScrollController.maybeOf(context);
-    if (scrollController == null || !scrollController.hasClients) return;
-
-    final position = scrollController.position;
+    final ScrollPosition position;
+    if (positionForGesture case final resolve?) {
+      final inner = resolve();
+      if (inner == null || !inner.hasContentDimensions) {
+        if (!forward) onScrollBackwardAtStart?.call();
+        return;
+      }
+      position = inner;
+    } else {
+      final scrollController = controller ?? PrimaryScrollController.maybeOf(context);
+      if (scrollController == null || !scrollController.hasClients) return;
+      position = scrollController.position;
+    }
     final delta = position.viewportDimension * pageFraction;
     final target = (position.pixels + (forward ? delta : -delta)).clamp(
       position.minScrollExtent,
       position.maxScrollExtent,
     );
 
-    if ((target - position.pixels).abs() < 1) {
+    if (forward ? position.extentAfter <= 0 : position.extentBefore <= 0) {
       if (forward) {
         onScrollForwardAtEnd?.call();
       } else {
@@ -51,7 +61,7 @@ class VoiceOverPagedScroll extends StatelessWidget {
       return;
     }
 
-    scrollController
+    position
         .animateTo(
           target.toDouble(),
           duration: const Duration(milliseconds: 160),

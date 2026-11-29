@@ -93,9 +93,9 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
 
   // 获取视频简介&分p
   @override
-  Future<void> queryVideoIntro() async {
+  Future<void> queryVideoIntro({bool refresh = false}) async {
     final requestedBvid = bvid;
-    if (_loadingBvid == requestedBvid) return;
+    if (!refresh && _loadingBvid == requestedBvid) return;
     _loadingBvid = requestedBvid;
     final request = ++_introRequest;
     bool isCurrent() => !isClosed && request == _introRequest && bvid == requestedBvid;
@@ -776,7 +776,7 @@ class UgcIntroController extends CommonIntroController with ReloadMixin {
     if (Get.isRegistered<RelatedController>(tag: heroTag)) {
       relatedCtr = Get.find<RelatedController>(tag: heroTag);
     } else {
-      relatedCtr = Get.put(RelatedController(autoQuery: false), tag: heroTag)
+      relatedCtr = Get.put(RelatedController(bvid: bvid, autoQuery: false), tag: heroTag)
         ..queryData().whenComplete(playRelated);
       return false;
     }

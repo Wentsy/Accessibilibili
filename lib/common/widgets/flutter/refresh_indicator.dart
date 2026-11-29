@@ -5,6 +5,7 @@
 // ignore_for_file: prefer_initializing_formals
 
 import 'dart:async' show Completer;
+import 'dart:io' show Platform;
 
 import 'package:PiliPlus/common/widgets/refresh_layout.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
@@ -533,6 +534,19 @@ class RefreshIndicatorState extends State<RefreshIndicator>
               ),
             ),
     );
+
+    if (Platform.isIOS && MediaQuery.accessibleNavigationOf(context)) {
+      child = VoiceOverRefreshScope(
+        refresh: show,
+        child: Semantics(
+          identifier: 'a11y-refresh-scroll|empty',
+          container: true,
+          explicitChildNodes: true,
+          onScrollDown: show,
+          child: child,
+        ),
+      );
+    }
 
     if (PlatformUtils.isDarwin) {
       if (widget.isClampingScrollPhysics) {
