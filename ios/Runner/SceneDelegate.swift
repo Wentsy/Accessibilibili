@@ -816,6 +816,16 @@ private enum VoiceOverFeedScrollBridge {
       else {
         return original(object, selector, rawDirection)
       }
+      if let element = target as? UIAccessibilityElement,
+         element.accessibilityIdentifier?.hasPrefix("a11y-refresh-scroll|") == true {
+        if direction != .down {
+          return original(object, selector, rawDirection)
+        }
+        if element.accessibilityIdentifier == "a11y-refresh-scroll|empty",
+           original(object, selector, rawDirection) {
+          return true
+        }
+      }
       // A comment viewport must first handle ordinary scrolling itself.
       // Redirect only an unhandled edge gesture to refresh/load-more; routing
       // every system scroll through Dart also emits pageScrolled during Read All.
@@ -838,19 +848,28 @@ private enum VoiceOverFeedScrollBridge {
 
   private static func feedWrapper(from receiver: NSObject) -> NSObject? {
     var current = objectValue(receiver, "semanticsObject") as? NSObject ?? receiver
+    var refreshTarget: NSObject?
     var seen = Set<ObjectIdentifier>()
     for _ in 0..<64 {
-      guard seen.insert(ObjectIdentifier(current)).inserted else { return nil }
+      guard seen.insert(ObjectIdentifier(current)).inserted else { break }
       // With scroll metrics Flutter exposes a UIScrollView as nativeAccessibility;
       // the identifier still belongs to its backing SemanticsObject.
       if let element = current as? UIAccessibilityElement,
          element.accessibilityIdentifier?.hasPrefix("a11y-feed-scroll|") == true {
         return current
       }
-      guard let parent = objectValue(current, "parent") as? NSObject else { return nil }
+      if let element = current as? UIAccessibilityElement,
+         element.accessibilityIdentifier?.hasPrefix("a11y-reply-scroll|") == true {
+        return nil
+      }
+      if refreshTarget == nil, let element = current as? UIAccessibilityElement,
+         element.accessibilityIdentifier?.hasPrefix("a11y-refresh-scroll|") == true {
+        refreshTarget = current
+      }
+      guard let parent = objectValue(current, "parent") as? NSObject else { break }
       current = parent
     }
-    return nil
+    return refreshTarget
   }
 
   private static func objectValue(_ object: NSObject, _ name: String) -> AnyObject? {
