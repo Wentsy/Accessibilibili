@@ -127,7 +127,7 @@ class _VoiceOverGlobalScrollBridge extends StatelessWidget {
             duration: const Duration(milliseconds: 160),
             curve: Curves.easeOutCubic,
           )
-          .whenComplete(() => announceVerticalPage(position));
+          .whenComplete(notifyIosVoiceOverPageScrolled);
       return;
     }
 

@@ -2,7 +2,6 @@ import 'dart:io';
 
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show ScrollPosition, AxisDirection;
 
 const MethodChannel _accessibilityChannel = MethodChannel(
   'accessibilibili/accessibility',
@@ -45,17 +44,4 @@ void voiceOverPageEdge(bool forward, void Function()? action) {
       ? (forward ? '沒有更多內容' : '已到頂端')
       : null);
   action?.call();
-}
-
-void announceVerticalPage(ScrollPosition position) {
-  final range = position.maxScrollExtent - position.minScrollExtent;
-  String? message;
-  if (range.isFinite && range > 0) {
-    final offset = position.axisDirection == AxisDirection.up
-        ? position.maxScrollExtent - position.pixels
-        : position.pixels - position.minScrollExtent;
-    final percent = (100 * offset / range).clamp(0, 100).round();
-    message = '$percent%';
-  }
-  notifyIosVoiceOverPageScrolled(announcement: message);
 }
