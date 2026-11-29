@@ -1,11 +1,12 @@
-# 播放器彈幕、影片簡介、相關推薦、本片倍速與固定頂端進度列穩定基準
+# 影片頁無障礙穩定基準
 
-2026-11-29，希希回報本輪改動均已通過 iPhone 實測。程式碼基準為 `f6ef6f89b4ebdc0a6790fe3a2437a3ae46f2603b`（版本 2.1.7+6097）。本輪從 `2.1.7+6085` 開始開發，後續依提交識別實測版本。
+2026-11-29，希希回報 VoiceOver 三指下滑重新整理已通過 iPhone 實測。最新程式碼基準為 `102dab2e038d71b7b7431bcae9dfbfcffc1fbd96`（版本 2.1.7+6100），下表同時保留先前已驗證的行為。
 
 | 使用情境 | 同步官方 PiliPlus 時要保留的行為 | 功能提交 |
 | --- | --- | --- |
 | 關閉 iOS 螢幕識別，開啟播放器彈幕 | VoiceOver 可逐條滑讀目前畫布上的文字。聚焦的彈幕飄出畫面後仍可讀到滑走，關閉彈幕會立即移除語意層。 | `f5c2f8d` |
-| 網路不穩時開啟影片簡介 | 失敗或逾時後會自動重試兩次，分別等待 1 秒和 2 秒。最後仍失敗或影片沒有簡介文字時，操作列下方可找到狀態和「重新載入簡介」，收合時也可操作。 | `92546be` |
+| 網路不穩時開啟影片簡介 | 失敗或逾時後會自動重試兩次，分別等待 1 秒和 2 秒。最後仍失敗或影片沒有簡介文字時，操作列下方保留狀態提示，不再顯示重試按鈕。 | `92546be`、`102dab2` |
+| 在影片簡介或推薦區用 VoiceOver 三指下滑 | 未到頂端時先往回翻一頁；剛翻到頂端不刷新，再下滑一次才刷新。空白或短到無法捲動時第一次即可刷新。簡介與已開啟的相關推薦一起重抓，不必退出影片，也不另設重試按鈕。 | `102dab2` |
 | 左右滑讀簡介下方的推薦影片 | 卡片可依序滑讀、點兩下開啟。可見卡片維持原位，超出畫面才捲動內層列表。接近畫面邊界時，前後卡片仍可接續。 | `92546be`、`9b3e703` |
 | 點開影片頁「更多選項」切換播放速度 | 第一項為「本片播放倍速，目前 X 倍」，位於保存到相簿前面。點兩下可彈出倍速清單選擇，VoiceOver 會朗讀當前速度；退出影片或切換分集後自動恢復原本速度。 | `8d556a6`、`0d5e012` |
 | 開啟 VoiceOver 調整影片播放進度 | 「影片播放進度」固定在播放器頂端獨立一列，控制列展開或收起時維持相同位置，彈幕不遮擋。單指上滑快轉 10 秒、下滑倒轉 10 秒。底層播放器進度列排除重複語意。 | `9a0cccc` |
@@ -18,5 +19,6 @@
 - **相關推薦。** `lib/pages/video/view.dart` 的兩個推薦列表入口都設有 iOS 無障礙快取範圍（8 個螢幕高度）。`lib/pages/video/related/view.dart` 維護卡片鍵值、索引對應及閱讀識別碼；`lib/common/widgets/video_card/video_card_h.dart` 把識別碼交給 iOS 既有閱讀機制，取得焦點時使用 `nearestScrollableOnly` 與 `scrollOnlyWhenOutside`，失焦時取消待處理的捲動。上游若更換列表或改寫卡片，這三處要一起對照。
 - **本片播放倍速。** `lib/plugin/pl_player/controller.dart` 提供 `setCurrentVideoSpeed` 與 `restoreVideoSpeed`，以 `_speedBeforeVideoOverride` 記住調整前倍速並在切換影片、離開頁面與重置播放器時自動恢復。`lib/pages/video/controller.dart` 負責在 `onClose`、`onReset` 時釋放；`lib/pages/video/view.dart` 的 `_videoMenuItems` 將「本片播放倍速」設為更多選項首項，彈出對話框供快速選擇。上游更新播放控制或選單時需一併對照。
 - **固定頂端進度列與倍速按鈕朗讀。** `lib/pages/video/view.dart` 在頂端釘選標頭加入 VoiceOver 專用進度條（`_progressStripHeight` 與 `ProgressBar`），單指上下滑增減 10 秒；`lib/common/widgets/sliver/video_header.dart` 在計算 `scrollRatio` 時計入 `minExtent`，維持頁面縮小與滾動穩定。`lib/plugin/pl_player/widgets/bottom_control.dart` 在 iOS 平台上排除底層進度條的無障礙語意以避免重複。`lib/plugin/pl_player/view/view.dart` 修正底部控制列倍速按鈕的 tooltip 與 semanticsLabel，清除非預期之字串模板並確保只朗讀一次目前倍速。上游更新播放器控制列與標頭結構時需一併對照。
+- **三指下滑重新整理。** `ios/Runner/SceneDelegate.swift` 與 `lib/common/a11y/voiceover_paged_scroll.dart` 負責原生翻頁與頂端回呼。同步共用列表時，對照 `lib/common/widgets/scroll_behavior.dart`、`lib/common/widgets/flutter/refresh_indicator.dart` 及 `lib/pages/common/common_controller.dart`。影片頁由 `lib/pages/video/view.dart` 的 `_refreshableIntro` 選用當前捲動區，`_refreshVideoIntro` 同步更新簡介及已開啟的推薦；須與簡介、推薦控制器一起對照。
 
-查看本輪相對於上一穩定主線的完整程式差異，可使用 `git diff 374eb10 f6ef6f8`。
+只看本次重新整理改動可用 `git diff 6586ab2 102dab2`；累積影片頁差異可用 `git diff 374eb10 102dab2`。
