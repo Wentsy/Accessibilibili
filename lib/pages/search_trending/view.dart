@@ -52,6 +52,7 @@ class _SearchTrendingPageState extends State<SearchTrendingPage> {
                 width: width,
                 child: refreshIndicator(
                   onRefresh: _controller.onRefresh,
+                  onA11yRefresh: _controller.onVoiceOverRefresh,
                   child: CustomScrollView(
                     physics: const AlwaysScrollableScrollPhysics(),
                     slivers: [

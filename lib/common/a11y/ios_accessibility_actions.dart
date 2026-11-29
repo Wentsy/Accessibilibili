@@ -24,17 +24,24 @@ void initIosAccessibilityActions() {
 /// UIKit uses UIAccessibility.Notification.pageScrolled for its native
 /// VoiceOver scroll feedback. The short debounce prevents a nested local and
 /// global scroll bridge from producing duplicate feedback for one gesture.
-Future<void> notifyIosVoiceOverPageScrolled() async {
+Future<void> notifyIosVoiceOverPageScrolled({String? announcement}) async {
   if (!Platform.isIOS) return;
 
   final now = DateTime.now().millisecondsSinceEpoch;
-  if (now - _lastPageScrolledNotificationMs < 120) return;
+  if (announcement == null && now - _lastPageScrolledNotificationMs < 120) return;
   _lastPageScrolledNotificationMs = now;
 
   try {
-    await _accessibilityChannel.invokeMethod<void>('pageScrolled');
+    await _accessibilityChannel.invokeMethod<void>('pageScrolled', announcement);
   } catch (_) {
     // Accessibility feedback must never interfere with scrolling itself.
   }
 }
 
+
+void voiceOverPageEdge(bool forward, void Function()? action) {
+  notifyIosVoiceOverPageScrolled(announcement: action == null
+      ? (forward ? '沒有更多內容' : '已到頂端')
+      : null);
+  action?.call();
+}

@@ -118,6 +118,11 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
           ? -10
           : attribute == 6 ? 4 : attribute;
     }
+    final oldTabs = tab2;
+    final oldIndex = tabController?.index;
+    final activeTab = oldIndex != null && oldTabs != null && oldIndex < oldTabs.length
+        ? oldTabs[oldIndex].param
+        : null;
     tab2 = data.tab2;
     live = data.live;
     silence = card?.silence;
@@ -158,6 +163,10 @@ class MemberController extends CommonDataController<SpaceData, SpaceData?>
               ),
             )
             .toList();
+        if (activeTab != null) {
+          final previous = tab2!.indexWhere((tab) => tab.param == activeTab);
+          if (previous >= 0) initialIndex = previous;
+        }
         tabController?.dispose();
         tabController = TabController(
           vsync: this,

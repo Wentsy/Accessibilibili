@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/models/common/pgc_review_type.dart';
@@ -87,7 +88,7 @@ class _PgcReviewPageState extends State<PgcReviewPage>
                 }
               } catch (_) {}
             },
-          ),
+          ).withVoiceOverTabs(),
           Expanded(
             child: TabBarView(
               controller: _tabController,
@@ -101,7 +102,7 @@ class _PgcReviewPageState extends State<PgcReviewPage>
                     ),
                   )
                   .toList(),
-            ),
+            ).withVoiceOverTabs(),
           ),
         ],
       ),

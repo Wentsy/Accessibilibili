@@ -81,6 +81,8 @@ class _FollowChildPageState extends State<FollowChildPage>
       padding: EdgeInsets.only(left: padding.left, right: padding.right),
       child: refreshIndicator(
         onRefresh: _followController.onRefresh,
+        onA11yRefresh: _followController.onVoiceOverRefresh,
+        onA11yLoadMore: _followController.onA11yLoadMore,
         child: CustomScrollView(
           controller: _followController.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),

@@ -29,6 +29,8 @@ class _FavVideoPageState extends State<FavVideoPage>
     super.build(context);
     return refreshIndicator(
       onRefresh: _favController.onRefresh,
+      onA11yRefresh: _favController.onVoiceOverRefresh,
+      onA11yLoadMore: _favController.onA11yLoadMore,
       child: VoiceOverPagedScroll(
         controller: _favController.scrollController,
         child: CustomScrollView(

@@ -20,6 +20,9 @@ class HorizontalMemberPageController
   final RxMap userStat = {}.obs;
 
   @override
+  Future<void> Function()? get voiceOverLoadMore => onA11yLoadMore;
+
+  @override
   void onInit() {
     super.onInit();
     getUserInfo();

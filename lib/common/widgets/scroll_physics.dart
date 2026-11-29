@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
@@ -13,7 +14,7 @@ Widget tabBarView({
   hitTestBehavior: hitTestBehavior,
   horizontalDragGestureRecognizer: CustomHorizontalDragGestureRecognizer.new,
   children: children,
-);
+).withVoiceOverTabs();
 
 SpringDescription kSpringDescription = _customSpringDescription();
 

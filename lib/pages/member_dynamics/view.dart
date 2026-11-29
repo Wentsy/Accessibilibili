@@ -62,6 +62,8 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
   Widget _buildBody(EdgeInsets padding) => refreshIndicator(
     isClampingScrollPhysics: widget.mid != null,
     onRefresh: _memberDynamicController.onRefresh,
+    onA11yRefresh: _memberDynamicController.onVoiceOverRefresh,
+    onA11yLoadMore: _memberDynamicController.onA11yLoadMore,
     child: VoiceOverPagedScroll(
       child: CustomScrollView(
       physics: const AlwaysScrollableScrollPhysics(),

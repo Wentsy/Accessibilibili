@@ -39,6 +39,8 @@ class _SysMsgPageState extends State<SysMsgPage> {
       appBar: AppBar(title: const Text('系统通知')),
       body: refreshIndicator(
         onRefresh: _sysMsgController.onRefresh,
+        onA11yRefresh: _sysMsgController.onVoiceOverRefresh,
+        onA11yLoadMore: _sysMsgController.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

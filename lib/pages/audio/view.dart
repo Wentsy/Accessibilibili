@@ -1,3 +1,5 @@
+import 'package:PiliPlus/common/widgets/scroll_behavior.dart' show VoiceOverRefreshScope;
+import 'package:PiliPlus/common/a11y/a11y_action_feedback.dart';
 import 'dart:math' show min;
 
 import 'package:PiliPlus/common/assets.dart';
@@ -197,6 +199,23 @@ class _AudioPageState extends State<AudioPage> {
 
   void _showPlaylist() {
     if (_controller.playlist case final playlist?) {
+      bool loading = false;
+      Future<void> loadNext(BuildContext context, {bool announce = false}) async {
+        if (loading || _controller.reachEnd) {
+          if (announce) a11yActionFeedback(message: loading ? '正在載入' : '沒有更多內容');
+          return;
+        }
+        loading = true;
+        final before = playlist.length;
+        if (announce) a11yActionFeedback(message: '正在載入更多');
+        try {
+          await _controller.loadNext(context);
+          if (context.mounted && announce) a11yActionFeedback(message:
+              playlist.length > before ? '載入完成' : '沒有新增內容');
+        } finally {
+          loading = false;
+        }
+      }
       final initialScrollOffset = 45.0 * _controller.index!;
       final scrollController = ScrollController(
         initialScrollOffset: initialScrollOffset,
@@ -224,7 +243,7 @@ class _AudioPageState extends State<AudioPage> {
                   itemCount: playlist.length,
                   itemBuilder: (_, index) {
                     if (index == playlist.length - 1) {
-                      _controller.loadNext(context);
+                      loadNext(context);
                     }
                     final isCurr = index == _controller.index;
                     final item = playlist[index];
@@ -385,9 +404,12 @@ class _AudioPageState extends State<AudioPage> {
           if (!_controller.reachStart) {
             child = refreshIndicator(
               onRefresh: () => _controller.loadPrev(context),
+              onA11yLoadMore: () => loadNext(context, announce: true),
               isClampingScrollPhysics: true,
               child: child,
             );
+          } else {
+            child = VoiceOverRefreshScope(loadMore: () => loadNext(context, announce: true), child: child);
           }
           return FractionallySizedBox(
             heightFactor:

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/pages/fav/note/child_view.dart';
 import 'package:PiliPlus/pages/fav/note/controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
@@ -81,7 +82,7 @@ class _FavNotePageState extends State<FavNotePage>
                     }
                   } catch (_) {}
                 },
-              ),
+              ).withVoiceOverTabs(),
             ),
             // TextButton(
             //   style: TextButton.styleFrom(
@@ -115,7 +116,7 @@ class _FavNotePageState extends State<FavNotePage>
               FavNoteChildPage(isPublish: false),
               FavNoteChildPage(isPublish: true),
             ],
-          ),
+          ).withVoiceOverTabs(),
         ),
       ],
     );

@@ -41,6 +41,7 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
         body: ViewSafeArea(
           child: refreshIndicator(
             onRefresh: controller.onRefresh,
+            onA11yRefresh: controller.onVoiceOverRefresh,
             child: ReplyScrollView(
               replyController: controller,
               physics: const AlwaysScrollableScrollPhysics(),

@@ -33,6 +33,7 @@ class _MusicRecommendPageState extends State<MusicRecommendPage>
       color: theme.colorScheme.surface,
       child: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart' show tabBarView;
 import 'package:PiliPlus/pages/fan/view.dart';
@@ -71,7 +72,7 @@ class _ContactPageState extends State<ContactPage>
               Tab(text: '我的关注'),
               Tab(text: '我的粉丝'),
             ],
-          ),
+          ).withVoiceOverTabs(),
           Expanded(
             child: tabBarView(
               controller: _controller,

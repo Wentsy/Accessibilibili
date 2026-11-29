@@ -101,6 +101,8 @@ class _FavDetailPageState extends State<FavDetailPage> with GridMixin {
             ),
             body: refreshIndicator(
               onRefresh: _favDetailController.onRefresh,
+              onA11yRefresh: _favDetailController.onVoiceOverRefresh,
+              onA11yLoadMore: _favDetailController.onA11yLoadMore,
               child: VoiceOverPagedScroll(
                 controller: _favDetailController.scrollController,
                 child: CustomScrollView(

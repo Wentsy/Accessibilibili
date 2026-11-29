@@ -50,21 +50,23 @@ class CustomScrollBehavior extends MaterialScrollBehavior {
 }
 
 class RefreshableScrollController extends ScrollController {
-  RefreshableScrollController(this.refresh);
+  RefreshableScrollController(this.refresh, {this.loadMore});
+  final VoidCallback? loadMore;
   final VoidCallback refresh;
 }
 
 /// A refreshable viewport can be empty (no Scrollable semantics yet).
 /// Keep its edge action available and let a mounted list page normally.
 class VoiceOverRefreshScope extends InheritedWidget {
-  const VoiceOverRefreshScope({super.key, required this.refresh, required super.child});
-  final VoidCallback refresh;
+  const VoiceOverRefreshScope({super.key, this.refresh, this.loadMore, required super.child});
+  final VoidCallback? refresh;
+  final VoidCallback? loadMore;
 
-  static VoidCallback? of(BuildContext context) =>
-      context.dependOnInheritedWidgetOfExactType<VoiceOverRefreshScope>()?.refresh;
+  static VoiceOverRefreshScope? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<VoiceOverRefreshScope>();
 
   @override
-  bool updateShouldNotify(VoiceOverRefreshScope oldWidget) => refresh != oldWidget.refresh;
+  bool updateShouldNotify(VoiceOverRefreshScope oldWidget) => refresh != oldWidget.refresh || loadMore != oldWidget.loadMore;
 }
 
 class _VoiceOverGlobalScrollBridge extends StatelessWidget {
@@ -108,16 +110,17 @@ class _VoiceOverGlobalScrollBridge extends StatelessWidget {
       final atTop = direction == AxisDirection.up
           ? position.extentAfter <= 0
           : position.extentBefore <= 0;
-      if (!forward && atTop) {
-        final refresh = VoiceOverRefreshScope.of(context);
-        if (refresh != null) {
-          refresh();
-        } else if (controller case final RefreshableScrollController list) {
-          list.refresh();
-        }
+      final atBottom = direction == AxisDirection.up
+          ? position.extentBefore <= 0
+          : position.extentAfter <= 0;
+      if (forward ? atBottom : atTop) {
+        final scope = VoiceOverRefreshScope.of(context);
+        final list = scrollController is RefreshableScrollController ? scrollController : null;
+        voiceOverPageEdge(forward, forward
+            ? scope?.loadMore ?? list?.loadMore
+            : scope?.refresh ?? list?.refresh);
         return;
       }
-      if (target == position.pixels) return;
       position
           .animateTo(
             target.toDouble(),
@@ -150,10 +153,8 @@ class _VoiceOverGlobalScrollBridge extends StatelessWidget {
       return child;
     }
 
-    final hasRefresh = VoiceOverRefreshScope.of(context) != null ||
-        controller is RefreshableScrollController;
     return Semantics(
-      identifier: hasRefresh ? 'a11y-refresh-scroll|list' : null,
+      identifier: 'a11y-refresh-scroll|list',
       container: true,
       explicitChildNodes: true,
       onScrollUp: () => _page(context, forward: true),

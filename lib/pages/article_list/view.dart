@@ -39,6 +39,7 @@ class _ArticleListPageState extends State<ArticleListPage> with GridMixin {
       color: theme.colorScheme.surface,
       child: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
         child: VoiceOverPagedScroll(
           child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

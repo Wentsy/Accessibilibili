@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/pages/fav/pgc/child_view.dart';
 import 'package:PiliPlus/pages/fav/pgc/controller.dart';
 import 'package:PiliPlus/utils/extension/scroll_controller_ext.dart';
@@ -85,7 +86,7 @@ class _FavPgcPageState extends State<FavPgcPage>
                     }
                   } catch (_) {}
                 },
-              ),
+              ).withVoiceOverTabs(),
             ),
             // TextButton(
             //   style: TextButton.styleFrom(
@@ -111,7 +112,7 @@ class _FavPgcPageState extends State<FavPgcPage>
                 followStatus: index + 1,
               ),
             ),
-          ),
+          ).withVoiceOverTabs(),
         ),
       ],
     );

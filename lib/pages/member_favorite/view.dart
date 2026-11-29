@@ -48,6 +48,7 @@ class _MemberFavoriteState extends State<MemberFavorite>
     return refreshIndicator(
       isClampingScrollPhysics: true,
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
       child: CustomScrollView(
         physics: _FavScrollPhysics(controller: _controller),
         slivers: [

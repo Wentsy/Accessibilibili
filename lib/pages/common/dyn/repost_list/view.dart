@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/scroll_behavior.dart' show VoiceOverRefreshScope;
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
@@ -66,7 +67,18 @@ class DynRepostPage extends StatelessWidget {
         ),
       ],
     );
-    if (isPortrait) return child;
-    return refreshIndicator(onRefresh: controller.onRefresh, child: child);
+    if (isPortrait) {
+      return VoiceOverRefreshScope(
+        refresh: controller.onVoiceOverRefresh,
+        loadMore: controller.onA11yLoadMore,
+        child: child,
+      );
+    }
+    return refreshIndicator(
+      onRefresh: controller.onRefresh,
+      onA11yRefresh: controller.onVoiceOverRefresh,
+      onA11yLoadMore: controller.onA11yLoadMore,
+      child: child,
+    );
   }
 }

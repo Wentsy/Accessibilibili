@@ -46,6 +46,7 @@ class _MemberShopState extends State<MemberShop>
     return refreshIndicator(
       isClampingScrollPhysics: true,
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [

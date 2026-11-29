@@ -41,6 +41,7 @@ class _MemberComicState extends State<MemberComic>
     return refreshIndicator(
       isClampingScrollPhysics: true,
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [

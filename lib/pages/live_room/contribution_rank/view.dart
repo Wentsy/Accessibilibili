@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -71,7 +72,7 @@ class _ContributionRankPanelState extends State<ContributionRankPanel>
                 ).scrollController.animToTop();
               }
             },
-          ),
+          ).withVoiceOverTabs(),
         ),
         Expanded(
           child: tabBarView(
@@ -132,6 +133,8 @@ class _ContributionRankTypeState extends State<_ContributionRankType>
       type: .transparency,
       child: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
+        onA11yLoadMore: _controller.onA11yLoadMore,
         child: CustomScrollView(
           controller: _controller.scrollController,
           physics: const AlwaysScrollableScrollPhysics(),

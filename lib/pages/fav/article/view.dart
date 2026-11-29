@@ -31,6 +31,8 @@ class _FavArticlePageState extends State<FavArticlePage>
     super.build(context);
     return refreshIndicator(
       onRefresh: _favArticleController.onRefresh,
+      onA11yRefresh: _favArticleController.onVoiceOverRefresh,
+      onA11yLoadMore: _favArticleController.onA11yLoadMore,
       child: VoiceOverPagedScroll(
         controller: _favArticleController.scrollController,
         child: CustomScrollView(

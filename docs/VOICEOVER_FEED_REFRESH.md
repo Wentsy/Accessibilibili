@@ -1,4 +1,44 @@
-# VoiceOver 三指邊界重新整理（待實機驗證）
+# VoiceOver 三指翻頁、標籤切換與邊界載入穩定基準
+
+## 2026-11-29 現行穩定規格
+
+希希已在 iPhone 實測通過，確認 `6c2ab4c40fd926cb62d797b6c4ba022d405f417c` 為目前穩定基準，以提交識別實測版本。以下歷史實驗只作為查閱紀錄，現行規格以本節為準。
+
+| 手勢情境 | 應保留的行為與回饋 |
+| --- | --- |
+| 三指左滑／右滑 | 切換當前層級的相鄰標籤。成功時有原生翻頁音效，朗讀選定名稱及標籤位置；在首末標籤提供邊界提示。 |
+| 三指下滑，列表未到頂 | 往回翻一頁，只有原生音效。 |
+| 三指上滑，列表未到底 | 往下一頁翻，只有原生音效。 |
+| 已在頂端，再三指下滑 | 可刷新的資料頁重新取得資料，有刷新狀態回饋。 |
+| 已在底端，再三指上滑 | 可分批載入的資料列表追加下一批，提供載入進行中、完成、失敗或沒有更多內容等回饋。 |
+| 空白／不足一頁的資料列表 | 可直接觸發可用的邊界動作。 |
+| 自動預載／評論連續閱讀 | 保留既有預載、語意節點與閱讀鏈；自動預載保持安靜。 |
+
+一般上下翻頁只保留音效是使用者實測後的最終決定。方向提示實測後認為沒有必要，百分比提示則會打斷正在朗讀的項目，因此兩者都已移除。後續調整勿重新加入普通上下翻頁的語音公告；標籤選取及刷新／載入等明確操作仍應有語音回饋。
+
+### 上游同步實作對照
+
+- `ios/Runner/SceneDelegate.swift` 的 `VoiceOverFeedScrollBridge` 處理 iOS 上下及左右的 accessibilityScroll，沿語意祖先尋找 `a11y-tabs`、`a11y-feed-scroll|`、`a11y-refresh-scroll|` 等標記，保留評論原生捲動及 Read All 的既有處理。
+- `lib/common/a11y/voiceover_tabs.dart` 的 `voiceOverTabs`、`voiceOverTabController`、`withVoiceOverTabs` 負責標籤選擇、名稱與位置公告。上游新增標籤頁應接入共用元件；既有首頁與主導航的自訂選取狀態分別在 `lib/pages/home/view.dart`、`lib/pages/main/view.dart`。
+- `lib/common/a11y/ios_accessibility_actions.dart` 的 `notifyIosVoiceOverPageScrolled` 經 method channel 呼叫 `ios/Runner/AppDelegate.swift` 的原生 `UIAccessibility.post(notification: .pageScrolled, argument: ...)`，普通上下翻頁省略 announcement，並保留短時間去重。標籤與必要邊界提示可附文字。
+- `lib/common/a11y/voiceover_paged_scroll.dart` 與 `lib/common/widgets/scroll_behavior.dart` 負責 viewport 翻頁、頂端／底端判斷及動作分派。普通翻頁完成呼叫 `notifyIosVoiceOverPageScrolled`；邊界透過 `voiceOverPageEdge` 呼叫實際動作。
+- `lib/common/widgets/flutter/refresh_indicator.dart`、`VoiceOverRefreshScope` 與 `RefreshableScrollController` 接入刷新與載入回呼，包含短內容或空列表。共用 controller 入口為 `onVoiceOverRefresh` 和 `CommonListController.onA11yLoadMore`，特殊評論分頁沿用 `onA11yReplyLoadMore`。分頁請求應保留既有 isLoading／isEnd 判斷，有限清單無下一頁時提示結束，避免重複追加相同資料。
+- 「收到的讚」使用 `CommonDataController` 而非 `CommonListController`，其 `lib/pages/msg_feed_top/like_me/controller.dart` 獨立實作 `onA11yLoadMore`，刷新時重設 cursor、cursorTime、isEnd；合併時連同 view 的回呼保留。
+- 「我的」的共用 refreshIndicator 呼叫 `MineController.onRefresh`，各預覽區塊已移除原先的刷新按鈕。UP 主個人頁由 `lib/pages/member/view.dart` 提供刷新範圍，`member/controller.dart` 保留原所選 tab param。
+- 影片簡介、推薦與番劇簡介的專用刷新入口，以及播放清單的載入對照，見[影片頁穩定基準](VIDEO_PAGE_BASELINE.md)及 `lib/pages/video/medialist/view.dart`。
+
+### 功能提交
+
+- `4a6420e`：三指左右切換標籤、「我的」移除刷新按鈕、UP 主頁刷新。
+- `176da73`：標籤名稱及位置提示、共用列表邊界刷新／載入更多與原生音效。
+- `31e0623`：「收到的讚」補上無障礙載入回呼，修正編譯及刷新後的分頁狀態。
+- `bcb9069`、`6c2ab4c`：先移除上下方向朗讀，最終移除普通翻頁的百分比朗讀，保留音效。
+
+上游合併後的驗收需包含影片、首頁、動態、「我的」、UP 主個人頁、觀看紀錄、收藏及訊息列表等；檢查左右切換提示、上下翻頁音效是否打斷當前朗讀，以及頂端／底端、空列表、失敗後可再次重試。使用者此次確認整體版本為穩定版，未提供逐頁驗收清單。
+
+---
+
+## 2026-09-10 歷史實作與驗證紀錄
 
 2026-09-10：首頁推薦（Web／App）、動態各分頁、觀看紀錄各分類，沿用直播彈幕的
 `VoiceOverPagedScroll` 邊界 callback。穩定基準不變，待 Hermes 編譯與使用者測試。

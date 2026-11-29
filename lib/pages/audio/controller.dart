@@ -107,6 +107,7 @@ class AudioController extends GetxController
 
   String? _prev;
   String? _next;
+  bool get reachEnd => _next == null;
   bool get reachStart => _prev == null;
 
   ListOrder order = ListOrder.ORDER_NORMAL;

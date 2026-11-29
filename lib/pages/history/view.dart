@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/appbar/appbar.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
@@ -64,6 +65,8 @@ class _HistoryPageState extends State<HistoryPage>
     final padding = MediaQuery.viewPaddingOf(context);
     Widget child = refreshIndicator(
       onRefresh: _historyController.onRefresh,
+      onA11yRefresh: _historyController.onVoiceOverRefresh,
+      onA11yLoadMore: _historyController.onA11yLoadMore,
       child: VoiceOverPagedScroll(
         controller: _historyController.scrollController,
         nativeFeedScroll: true,
@@ -137,7 +140,7 @@ class _HistoryPageState extends State<HistoryPage>
                         const Tab(text: '全部'),
                         ...tabs.map((item) => Tab(text: item.name)),
                       ],
-                    ),
+                    ).withVoiceOverTabs(),
                     Expanded(
                       child: TabBarView(
                         physics: enableMultiSelect
@@ -152,7 +155,7 @@ class _HistoryPageState extends State<HistoryPage>
                             (item) => HistoryPage(type: item.type),
                           ),
                         ],
-                      ),
+                      ).withVoiceOverTabs(),
                     ),
                   ],
                 );

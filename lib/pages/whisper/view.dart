@@ -96,6 +96,8 @@ class _WhisperPageState extends State<WhisperPage> {
       ),
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
+        onA11yLoadMore: _controller.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

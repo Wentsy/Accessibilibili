@@ -55,6 +55,8 @@ class _SubDetailPageState extends State<SubDetailPage> with GridMixin {
       color: theme.colorScheme.surface,
       child: refreshIndicator(
         onRefresh: _subDetailController.onRefresh,
+        onA11yRefresh: _subDetailController.onVoiceOverRefresh,
+        onA11yLoadMore: _subDetailController.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           controller: _subDetailController.scrollController,
           child: CustomScrollView(

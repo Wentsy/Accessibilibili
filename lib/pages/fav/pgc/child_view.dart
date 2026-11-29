@@ -49,6 +49,8 @@ class _FavPgcChildPageState extends State<FavPgcChildPage>
     return PgcLayout(
       body: refreshIndicator(
         onRefresh: _favPgcController.onRefresh,
+        onA11yRefresh: _favPgcController.onVoiceOverRefresh,
+        onA11yLoadMore: _favPgcController.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           controller: _favPgcController.scrollController,
           child: CustomScrollView(

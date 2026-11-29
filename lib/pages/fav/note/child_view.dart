@@ -42,6 +42,8 @@ class _FavNoteChildPageState extends State<FavNoteChildPage>
     return PgcLayout(
       body: refreshIndicator(
         onRefresh: _favNoteController.onRefresh,
+        onA11yRefresh: _favNoteController.onVoiceOverRefresh,
+        onA11yLoadMore: _favNoteController.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           controller: _favNoteController.scrollController,
           child: CustomScrollView(

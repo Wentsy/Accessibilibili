@@ -26,6 +26,8 @@ abstract class FollowTypePageState<T extends StatefulWidget> extends State<T> {
       appBar: appBar,
       body: refreshIndicator(
         onRefresh: controller.onRefresh,
+        onA11yRefresh: controller.onVoiceOverRefresh,
+        onA11yLoadMore: controller.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

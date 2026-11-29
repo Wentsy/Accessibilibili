@@ -68,6 +68,8 @@ class _PgcReviewChildPageState extends State<PgcReviewChildPage>
     final theme = Theme.of(context);
     return refreshIndicator(
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
+      onA11yLoadMore: _controller.onA11yLoadMore,
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/constants.dart';
 import 'package:PiliPlus/common/dial_prefix.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -581,7 +582,7 @@ class _LoginPageState extends State<LoginPage> {
                       ),
                     ],
                     controller: _loginPageCtr.tabController,
-                  ),
+                  ).withVoiceOverTabs(),
                 ),
               ),
           ],
@@ -598,7 +599,7 @@ class _LoginPageState extends State<LoginPage> {
                 Tab(icon: Icon(Icons.cookie_outlined), text: 'Cookie'),
               ],
               controller: _loginPageCtr.tabController,
-            ),
+            ).withVoiceOverTabs(),
           Expanded(
             child: NotificationListener<ScrollStartNotification>(
               onNotification: (notification) {

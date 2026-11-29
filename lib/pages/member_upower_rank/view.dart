@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/flutter/list_tile.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -73,6 +74,8 @@ class _UpowerRankPageState extends State<UpowerRankPage>
     final padding = MediaQuery.viewPaddingOf(context);
     final child = refreshIndicator(
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
+      onA11yLoadMore: _controller.onA11yLoadMore,
       child: CustomScrollView(
         controller: _controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -144,7 +147,7 @@ class _UpowerRankPageState extends State<UpowerRankPage>
                                     } catch (_) {}
                                   }
                                 },
-                              ),
+                              ).withVoiceOverTabs(),
                               Expanded(
                                 child: tabBarView(
                                   children: [

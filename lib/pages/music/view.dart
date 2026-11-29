@@ -65,6 +65,7 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
           child: isPortrait
               ? refreshIndicator(
                   onRefresh: controller.onRefresh,
+                  onA11yRefresh: controller.onVoiceOverRefresh,
                   child: _buildBody(),
                 )
               : _buildBody(),
@@ -178,6 +179,7 @@ class _MusicDetailPageState extends CommonDynPageState<MusicDetailPage> {
                   child: MiniScaffold(
                     body: refreshIndicator(
                       onRefresh: controller.onRefresh,
+                      onA11yRefresh: controller.onVoiceOverRefresh,
                       child: ReplyScrollView(
                         replyController: controller,
                         physics: const AlwaysScrollableScrollPhysics(),

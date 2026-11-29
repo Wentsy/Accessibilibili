@@ -45,6 +45,8 @@ class _SubPageState extends State<SubPage> with GridMixin {
       ),
       body: refreshIndicator(
         onRefresh: _subController.onRefresh,
+        onA11yRefresh: _subController.onVoiceOverRefresh,
+        onA11yLoadMore: _subController.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           controller: _subController.scrollController,
           child: CustomScrollView(

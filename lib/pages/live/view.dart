@@ -57,6 +57,8 @@ class _LivePageState extends State<LivePage>
       decoration: const BoxDecoration(borderRadius: Style.mdRadius),
       child: refreshIndicator(
         onRefresh: controller.onRefresh,
+        onA11yRefresh: controller.onVoiceOverRefresh,
+        onA11yLoadMore: controller.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           controller: controller.scrollController,
           child: CustomScrollView(

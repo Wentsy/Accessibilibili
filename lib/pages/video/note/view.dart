@@ -110,6 +110,8 @@ class _NoteListPageState extends State<NoteListPage>
   Widget buildList(ThemeData theme) {
     final child = refreshIndicator(
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
+      onA11yLoadMore: _controller.onA11yLoadMore,
       child: CustomScrollView(
         key: _key,
         physics: const AlwaysScrollableScrollPhysics(),

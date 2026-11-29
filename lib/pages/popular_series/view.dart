@@ -42,6 +42,7 @@ class _PopularSeriesPageState extends State<PopularSeriesPage> with GridMixin {
       ),
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
         child: CustomScrollView(
           physics: ReloadScrollPhysics(controller: _controller),
           slivers: [

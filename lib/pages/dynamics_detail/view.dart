@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:async';
 import 'dart:math';
 
@@ -406,7 +407,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
             },
           )
           .toList(),
-    );
+    ).withVoiceOverTabs(labelAt: (i) => DynType.values[i].label);
     if (isPortrait) {
       return Stack(
         clipBehavior: .none,

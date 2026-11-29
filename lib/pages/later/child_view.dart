@@ -44,6 +44,8 @@ class _LaterViewChildPageState extends State<LaterViewChildPage>
     super.build(context);
     return refreshIndicator(
       onRefresh: _laterController.onRefresh,
+      onA11yRefresh: _laterController.onVoiceOverRefresh,
+      onA11yLoadMore: _laterController.onA11yLoadMore,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         controller: _laterController.scrollController,

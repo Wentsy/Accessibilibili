@@ -65,6 +65,8 @@ class _MainReplyPageState extends State<MainReplyPage>
       body: fabAnimWrapper(
         child: refreshIndicator(
           onRefresh: _controller.onRefresh,
+          onA11yRefresh: _controller.onVoiceOverRefresh,
+          onA11yLoadMore: _controller.onA11yReplyLoadMore,
           child: Padding(
             padding: EdgeInsets.only(
               left: padding.left,

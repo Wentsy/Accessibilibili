@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:io' show Platform;
 import 'dart:math';
 
@@ -1395,7 +1396,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
     Widget tabBar() {
       final flag = !needIndicator || tabs.length == 1;
-      return TabBar(
+      final bar = TabBar(
         padding: .zero,
         dividerHeight: 0,
         labelPadding: .zero,
@@ -1447,6 +1448,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           }
         }).toList(),
       );
+      return needIndicator ? voiceOverTabController(videoDetailController.tabCtr, bar, labelAt: (i) => tabs[i]) : bar;
     }
 
     return Column(
@@ -1805,6 +1807,14 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     _refreshingIntroFor = video;
     final announce = MediaQuery.accessibleNavigationOf(context);
     try {
+      if (!videoDetailController.isUgc) {
+        if (announce) a11yActionFeedback(message: '正在重新整理');
+        final ok = await pgcIntroController.refreshMetadata();
+        if (!mounted || videoDetailController.bvid != video) return;
+        if (ok) setState(() {});
+        if (announce) a11yActionFeedback(message: ok ? '重新整理完成' : '重新整理失敗');
+        return;
+      }
       final related = videoDetailController.showRelatedVideo
           ? Get.putOrFind(() => RelatedController(bvid: video, autoQuery: false), tag: heroTag)
           : null;
@@ -1822,6 +1832,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       final success = ugcIntroController.introLoadState.value == IntroLoadState.ready &&
           (related?.loadingState.value.isSuccess ?? true);
       a11yActionFeedback(message: success ? '重新整理完成' : '部分資料載入失敗，可再下滑重新整理');
+    } catch (_) {
+      if (mounted && announce) a11yActionFeedback(message: '重新整理失敗');
     } finally {
       if (_refreshingIntroFor == video) _refreshingIntroFor = null;
     }
@@ -1911,7 +1923,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       ],
     );
 
-    if (videoDetailController.isUgc) child = _refreshableIntro(child, videoIntroKey);
+    child = _refreshableIntro(child, videoIntroKey);
 
     if (videoDetailController.isPlayAll) {
       child = IntroLayout(

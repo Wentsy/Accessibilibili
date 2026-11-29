@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/appbar/appbar.dart';
 import 'package:PiliPlus/common/widgets/flutter/pop_scope.dart';
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
@@ -130,7 +131,7 @@ class _LaterPageState extends State<LaterPage>
                         currCtr(_tabController.previousIndex).handleSelect();
                       }
                     },
-                  ),
+                  ).withVoiceOverTabs(),
                   Expanded(
                     child: TabBarView(
                       physics: enableMultiSelect
@@ -142,7 +143,7 @@ class _LaterPageState extends State<LaterPage>
                       children: LaterViewType.values
                           .map((item) => item.page)
                           .toList(),
-                    ),
+                    ).withVoiceOverTabs(),
                   ),
                 ],
               ),

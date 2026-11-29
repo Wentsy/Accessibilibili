@@ -30,6 +30,8 @@ class _FavCheesePageState extends State<FavCheesePage>
     final ThemeData theme = Theme.of(context);
     return refreshIndicator(
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
+      onA11yLoadMore: _controller.onA11yLoadMore,
       child: VoiceOverPagedScroll(
         controller: _controller.scrollController,
         child: CustomScrollView(

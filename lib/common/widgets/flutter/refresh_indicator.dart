@@ -6,6 +6,7 @@
 
 import 'dart:async' show Completer;
 import 'dart:io' show Platform;
+import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 
 import 'package:PiliPlus/common/widgets/refresh_layout.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
@@ -147,6 +148,8 @@ class RefreshIndicator extends StatefulWidget {
   const RefreshIndicator({
     super.key,
     required this.onRefresh,
+    this.onA11yLoadMore,
+    this.onA11yRefresh,
     this.color,
     this.backgroundColor,
     this.notificationPredicate = defaultScrollNotificationPredicate,
@@ -184,6 +187,8 @@ class RefreshIndicator extends StatefulWidget {
   /// far enough to demonstrate that they want the app to refresh. The returned
   /// [Future] must complete when the refresh operation is finished.
   final RefreshCallback onRefresh;
+  final VoidCallback? onA11yLoadMore;
+  final VoidCallback? onA11yRefresh;
 
   /// The progress indicator's foreground color. The current theme's
   /// [ColorScheme.primary] by default.
@@ -536,13 +541,23 @@ class RefreshIndicatorState extends State<RefreshIndicator>
     );
 
     if (Platform.isIOS && MediaQuery.accessibleNavigationOf(context)) {
+      void refresh() {
+        if (widget.onA11yRefresh case final action?) {
+          action();
+        } else {
+          notifyIosVoiceOverPageScrolled(announcement: '正在重新整理');
+          show();
+        }
+      }
       child = VoiceOverRefreshScope(
-        refresh: show,
+        refresh: refresh,
+        loadMore: widget.onA11yLoadMore,
         child: Semantics(
           identifier: 'a11y-refresh-scroll|empty',
           container: true,
           explicitChildNodes: true,
-          onScrollDown: show,
+          onScrollDown: () => voiceOverPageEdge(false, refresh),
+          onScrollUp: () => voiceOverPageEdge(true, widget.onA11yLoadMore),
           child: child,
         ),
       );

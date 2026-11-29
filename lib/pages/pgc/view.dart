@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:math';
 
 import 'package:PiliPlus/common/style.dart';
@@ -57,6 +58,8 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
     final ThemeData theme = Theme.of(context);
     return refreshIndicator(
       onRefresh: controller.onRefresh,
+      onA11yRefresh: controller.onVoiceOverRefresh,
+      onA11yLoadMore: controller.onA11yLoadMore,
       child: CustomScrollView(
         controller: controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -150,7 +153,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                                   );
                                 },
                               ).toList(),
-                            ),
+                            ).withVoiceOverTabs(),
                           ),
                         ],
                       ),
@@ -183,7 +186,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                               },
                             );
                           }).toList(),
-                        ),
+                        ).withVoiceOverTabs(),
                       ),
                     ],
                   ),
@@ -273,7 +276,7 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
                                       }
                                     } catch (_) {}
                                   },
-                                ),
+                                ).withVoiceOverTabs(),
                               ),
                               Expanded(
                                 child: tabBarView(

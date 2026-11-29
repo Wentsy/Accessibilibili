@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/keep_alive_wrapper.dart';
@@ -65,7 +66,7 @@ class _DanmakuBlockPageState extends State<DanmakuBlockPage> {
                   ),
                 )
                 .toList(),
-          ),
+          ).withVoiceOverTabs(),
           Expanded(
             child: tabBarView(
               controller: _controller.tabController,
