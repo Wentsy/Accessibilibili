@@ -250,6 +250,8 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
   Widget buildList(ThemeData theme) {
     return refreshIndicator(
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
+      onA11yLoadMore: _controller.onA11yReplyLoadMore,
       isClampingScrollPhysics: widget.isNested,
       child: ReplyPagedScroll(
         controller: _controller,

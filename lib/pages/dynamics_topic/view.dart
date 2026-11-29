@@ -62,6 +62,8 @@ class _DynTopicPageState extends State<DynTopicPage>
     return SimpleScaffold(
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
+        onA11yLoadMore: _controller.onA11yLoadMore,
         child: fabAnimWrapper(
           child: CustomScrollView(
             controller: _controller.scrollController,

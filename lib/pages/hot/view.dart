@@ -62,6 +62,8 @@ class _HotPageState extends State<HotPage>
     super.build(context);
     return refreshIndicator(
       onRefresh: controller.onRefresh,
+      onA11yRefresh: controller.onVoiceOverRefresh,
+      onA11yLoadMore: controller.onA11yLoadMore,
       child: VoiceOverPagedScroll(
         controller: controller.scrollController,
         child: CustomScrollView(

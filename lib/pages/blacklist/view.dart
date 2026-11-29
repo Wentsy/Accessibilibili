@@ -99,6 +99,8 @@ class _BlackListPageState extends State<BlackListPage>
   Widget get _online {
     return refreshIndicator(
       onRefresh: _blackListController.onRefresh,
+      onA11yRefresh: _blackListController.onVoiceOverRefresh,
+      onA11yLoadMore: _blackListController.onA11yLoadMore,
       child: CustomScrollView(
         key: const PageStorageKey(_BlockType.online),
         physics: const AlwaysScrollableScrollPhysics(),

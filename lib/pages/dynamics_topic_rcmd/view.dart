@@ -26,6 +26,7 @@ class _DynTopicRcmdPageState extends State<DynTopicRcmdPage> {
       appBar: AppBar(title: const Text('话题')),
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/scroll_behavior.dart' show VoiceOverRefreshScope;
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
 import 'package:PiliPlus/common/widgets/scroll_physics.dart';
@@ -46,7 +47,10 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
   @override
   Widget build(BuildContext context) {
     super.build(context);
-    return CustomScrollView(
+    return VoiceOverRefreshScope(
+      refresh: _controller.onVoiceOverRefresh,
+      loadMore: _controller.onA11yLoadMore,
+      child: CustomScrollView(
       physics: platformAlwaysClampingPhysics,
       slivers: [
         SliverPadding(
@@ -58,6 +62,7 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
           ),
         ),
       ],
+      ),
     );
   }
 

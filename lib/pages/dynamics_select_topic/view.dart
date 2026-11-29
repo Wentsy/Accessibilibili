@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/widgets/scroll_behavior.dart' show VoiceOverRefreshScope;
 import 'dart:async';
 import 'dart:math';
 
@@ -174,7 +175,11 @@ class _SelectTopicPanelState
               }
               return false;
             },
-            child: Obx(() => _buildBody(theme, _controller.loadingState.value)),
+            child: VoiceOverRefreshScope(
+              refresh: _controller.onVoiceOverRefresh,
+              loadMore: _controller.onA11yLoadMore,
+              child: Obx(() => _buildBody(theme, _controller.loadingState.value)),
+            ),
           ),
         ),
       ],

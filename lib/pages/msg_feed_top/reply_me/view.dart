@@ -54,6 +54,8 @@ class _ReplyMePageState extends State<ReplyMePage> {
       ),
       body: refreshIndicator(
         onRefresh: _replyMeController.onRefresh,
+        onA11yRefresh: _replyMeController.onVoiceOverRefresh,
+        onA11yLoadMore: _replyMeController.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

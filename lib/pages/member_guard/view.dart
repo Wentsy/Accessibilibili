@@ -61,6 +61,8 @@ class _MemberGuardState extends State<MemberGuard> {
       ),
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
+        onA11yLoadMore: _controller.onA11yLoadMore,
         child: CustomScrollView(
           slivers: [
             ViewSliverSafeArea(

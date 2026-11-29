@@ -31,6 +31,9 @@ class WhisperDetailController extends CommonListController<RspSessionMsg, Msg> {
   List<EmotionInfo>? eInfos;
 
   @override
+  Future<void> Function()? get voiceOverLoadMore => onA11yLoadMore;
+
+  @override
   void onInit() {
     super.onInit();
     final args = Get.arguments;

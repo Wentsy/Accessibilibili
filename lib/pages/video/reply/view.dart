@@ -95,6 +95,8 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
     return fabAnimWrapper(
       child: refreshIndicator(
         onRefresh: _videoReplyController.onRefresh,
+        onA11yRefresh: _videoReplyController.onVoiceOverRefresh,
+        onA11yLoadMore: _videoReplyController.onA11yReplyLoadMore,
         isClampingScrollPhysics: widget.isNested,
         child: ScaffoldLayout(
           bottomBar: useVoiceOverComposerDock(context)

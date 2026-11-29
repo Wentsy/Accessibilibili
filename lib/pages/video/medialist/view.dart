@@ -1,3 +1,5 @@
+import 'package:PiliPlus/common/widgets/scroll_behavior.dart' show VoiceOverRefreshScope;
+import 'package:PiliPlus/common/a11y/a11y_action_feedback.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/button/icon_button.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
@@ -36,7 +38,7 @@ class MediaListPanel extends CommonSlidePage {
   final ValueChanged<BaseEpisodeItem> onChangeEpisode;
   final String? panelTitle;
   final String bvid;
-  final VoidCallback loadMoreMedia;
+  final Future<void> Function() loadMoreMedia;
   final int? count;
   final bool desc;
   final VoidCallback onReverse;
@@ -50,6 +52,24 @@ class MediaListPanel extends CommonSlidePage {
 class _MediaListPanelState extends State<MediaListPanel>
     with SingleTickerProviderStateMixin, CommonSlideMixin {
   late final ScrollController _controller;
+  bool _loadingMore = false;
+
+  Future<void> _loadNext({bool announce = false}) async {
+    if (_loadingMore || (widget.count != null && widget.mediaList.length >= widget.count!)) {
+      if (announce) a11yActionFeedback(message: _loadingMore ? '正在載入' : '沒有更多內容');
+      return;
+    }
+    _loadingMore = true;
+    if (announce) a11yActionFeedback(message: '正在載入更多');
+    final before = widget.mediaList.length;
+    try {
+      await widget.loadMoreMedia();
+      if (mounted && announce) a11yActionFeedback(message:
+          widget.mediaList.length > before ? '載入完成' : '沒有新增內容');
+    } finally {
+      _loadingMore = false;
+    }
+  }
 
   @override
   void initState() {
@@ -117,9 +137,10 @@ class _MediaListPanelState extends State<MediaListPanel>
     return widget.loadPrevious != null
         ? refreshIndicator(
             onRefresh: widget.loadPrevious!,
+            onA11yLoadMore: () => _loadNext(announce: true),
             child: _buildList(theme),
           )
-        : _buildList(theme);
+        : VoiceOverRefreshScope(loadMore: () => _loadNext(announce: true), child: _buildList(theme));
   }
 
   Widget _buildList(ThemeData theme) {
@@ -141,7 +162,7 @@ class _MediaListPanelState extends State<MediaListPanel>
                 if (index == widget.mediaList.length - 1 &&
                     (widget.count == null ||
                         widget.mediaList.length < widget.count!)) {
-                  widget.loadMoreMedia();
+                  _loadNext();
                 }
                 final item = widget.mediaList[index];
                 final isCurr = item.bvid == widget.bvid;

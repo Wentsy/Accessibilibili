@@ -94,6 +94,7 @@ class _MemberPageState extends State<MemberPage> {
       color: theme.surface,
       child: refreshIndicator(
         onRefresh: _userController.onRefresh,
+        onA11yRefresh: _userController.onVoiceOverRefresh,
         child: Obx(
           () => switch (_userController.loadingState.value) {
             Loading() => m3eLoading,

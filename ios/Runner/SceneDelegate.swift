@@ -816,16 +816,6 @@ private enum VoiceOverFeedScrollBridge {
       else {
         return original(object, selector, rawDirection)
       }
-      if let element = target as? UIAccessibilityElement,
-         element.accessibilityIdentifier?.hasPrefix("a11y-refresh-scroll|") == true {
-        if direction != .down {
-          return original(object, selector, rawDirection)
-        }
-        if element.accessibilityIdentifier == "a11y-refresh-scroll|empty",
-           original(object, selector, rawDirection) {
-          return true
-        }
-      }
       // A comment viewport must first handle ordinary scrolling itself.
       // Redirect only an unhandled edge gesture to refresh/load-more; routing
       // every system scroll through Dart also emits pageScrolled during Read All.

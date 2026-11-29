@@ -39,7 +39,7 @@ class _RankPageState extends State<RankPage>
                   ),
                 )
                 .toList(),
-          ).withVoiceOverTabs(),
+          ).withVoiceOverTabs(labelAt: (i) => RankType.values[i].label),
         ),
       ],
     );

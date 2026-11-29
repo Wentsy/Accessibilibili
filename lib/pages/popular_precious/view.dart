@@ -29,6 +29,8 @@ class _PopularPreciousPageState extends State<PopularPreciousPage>
       appBar: AppBar(title: const Text('入站必刷')),
       body: refreshIndicator(
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
+        onA11yLoadMore: _controller.onA11yLoadMore,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [

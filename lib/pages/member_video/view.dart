@@ -199,6 +199,7 @@ class _MemberVideoState extends State<MemberVideo>
       key: _controller.refreshKey,
       isClampingScrollPhysics: true,
       onRefresh: _onRefresh,
+      onA11yLoadMore: _controller.onA11yLoadMore,
       child: child,
     );
   }

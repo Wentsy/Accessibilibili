@@ -15,6 +15,9 @@ abstract class CommonSearchController<R, T> extends CommonListController<R, T> {
   }
 
   @override
+  Future<void> Function()? get voiceOverLoadMore => onA11yLoadMore;
+
+  @override
   Future<void> onRefresh() {
     if (editController.value.text.isEmpty) {
       return Future.syncValue(null);

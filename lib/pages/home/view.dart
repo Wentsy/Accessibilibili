@@ -177,7 +177,7 @@ class _HomePageState extends CommonPageState<HomePage>
           ),
         ),
       ],
-    ));
+    ), labelAt: (i) => _homeController.tabs[i].label);
   }
 
   Widget customAppBar() {

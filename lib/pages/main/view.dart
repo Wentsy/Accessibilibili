@@ -398,6 +398,7 @@ class _MainAppState extends PopScopeState<MainApp>
       index: () => _mainController.selectedIndex.value,
       length: _mainController.navigationBars.length,
       select: _mainController.setIndex,
+      labelAt: (i) => _mainController.navigationBars[i].label,
       child: Material(
       child: MainLayout(
         sideBar: sideBar,

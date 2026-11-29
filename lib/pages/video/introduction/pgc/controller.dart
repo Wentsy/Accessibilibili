@@ -477,6 +477,21 @@ class PgcIntroController extends CommonIntroController {
     );
   }
 
+  Future<bool> refreshMetadata() async {
+    final season = seasonId;
+    final episode = epId;
+    final result = await (isPgc
+        ? SearchHttp.pgcInfo(seasonId: season, epId: episode)
+        : SearchHttp.pugvInfo(seasonId: season, epId: episode, account: Accounts.main));
+    if (isClosed || season != seasonId || episode != epId) return false;
+    if (result case Success(:final response)) {
+      pgcItem = response;
+      _onGetPgcInfo();
+      return true;
+    }
+    return false;
+  }
+
   Future<bool> queryPugvFavorite() async {
     final result = await SearchHttp.pugvInfo(
       seasonId: seasonId,

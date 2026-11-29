@@ -54,6 +54,8 @@ class _AtMePageState extends State<AtMePage> {
       ),
       body: refreshIndicator(
         onRefresh: _atMeController.onRefresh,
+        onA11yRefresh: _atMeController.onVoiceOverRefresh,
+        onA11yLoadMore: _atMeController.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

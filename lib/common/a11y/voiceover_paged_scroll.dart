@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:flutter/material.dart';
+import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
 import 'package:flutter/rendering.dart';
 
 /// Bridges VoiceOver's standard scroll semantic actions to the real Flutter
@@ -33,17 +34,28 @@ class VoiceOverPagedScroll extends StatelessWidget {
   final bool replyScrollMetrics;
 
   void _page(BuildContext context, {required bool forward}) {
+    void edge() {
+      final scope = VoiceOverRefreshScope.of(context);
+      final scroll = controller;
+      final list = scroll is RefreshableScrollController ? scroll : null;
+      voiceOverPageEdge(forward, forward
+          ? onScrollForwardAtEnd ?? scope?.loadMore ?? list?.loadMore
+          : onScrollBackwardAtStart ?? scope?.refresh ?? list?.refresh);
+    }
     final ScrollPosition position;
     if (positionForGesture case final resolve?) {
       final inner = resolve();
       if (inner == null || !inner.hasContentDimensions) {
-        if (!forward) onScrollBackwardAtStart?.call();
+        edge();
         return;
       }
       position = inner;
     } else {
       final scrollController = controller ?? PrimaryScrollController.maybeOf(context);
-      if (scrollController == null || !scrollController.hasClients) return;
+      if (scrollController == null || !scrollController.hasClients) {
+        edge();
+        return;
+      }
       position = scrollController.position;
     }
     final delta = position.viewportDimension * pageFraction;
@@ -53,11 +65,7 @@ class VoiceOverPagedScroll extends StatelessWidget {
     );
 
     if (forward ? position.extentAfter <= 0 : position.extentBefore <= 0) {
-      if (forward) {
-        onScrollForwardAtEnd?.call();
-      } else {
-        onScrollBackwardAtStart?.call();
-      }
+      edge();
       return;
     }
 
@@ -67,12 +75,13 @@ class VoiceOverPagedScroll extends StatelessWidget {
           duration: const Duration(milliseconds: 160),
           curve: Curves.easeOutCubic,
         )
-        .whenComplete(notifyIosVoiceOverPageScrolled);
+        .whenComplete(() => announceVerticalPage(position, forward));
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!MediaQuery.accessibleNavigationOf(context)) {
+    if (!MediaQuery.accessibleNavigationOf(context) ||
+        (!nativeFeedScroll && !replyScrollMetrics && onScrollBackwardAtStart == null && onScrollForwardAtEnd == null)) {
       return child;
     }
 

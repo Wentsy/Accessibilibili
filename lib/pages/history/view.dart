@@ -65,6 +65,8 @@ class _HistoryPageState extends State<HistoryPage>
     final padding = MediaQuery.viewPaddingOf(context);
     Widget child = refreshIndicator(
       onRefresh: _historyController.onRefresh,
+      onA11yRefresh: _historyController.onVoiceOverRefresh,
+      onA11yLoadMore: _historyController.onA11yLoadMore,
       child: VoiceOverPagedScroll(
         controller: _historyController.scrollController,
         nativeFeedScroll: true,

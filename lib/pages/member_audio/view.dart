@@ -45,6 +45,8 @@ class _MemberAudioState extends State<MemberAudio>
     return refreshIndicator(
       isClampingScrollPhysics: true,
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
+      onA11yLoadMore: _controller.onA11yLoadMore,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [

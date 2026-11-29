@@ -68,6 +68,8 @@ class _MemberOpusState extends State<MemberOpus>
       body: refreshIndicator(
         isClampingScrollPhysics: true,
         onRefresh: _controller.onRefresh,
+        onA11yRefresh: _controller.onVoiceOverRefresh,
+        onA11yLoadMore: _controller.onA11yLoadMore,
         child: fabAnimWrapper(
           child: CustomScrollView(
             physics: const AlwaysScrollableScrollPhysics(),

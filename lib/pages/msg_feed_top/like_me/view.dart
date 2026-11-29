@@ -56,6 +56,8 @@ class _LikeMePageState extends State<LikeMePage> {
       ),
       body: refreshIndicator(
         onRefresh: _likeMeController.onRefresh,
+        onA11yRefresh: _likeMeController.onVoiceOverRefresh,
+        onA11yLoadMore: _likeMeController.onA11yLoadMore,
         child: VoiceOverPagedScroll(
           child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),

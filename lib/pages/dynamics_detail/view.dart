@@ -407,7 +407,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
             },
           )
           .toList(),
-    ).withVoiceOverTabs();
+    ).withVoiceOverTabs(labelAt: (i) => DynType.values[i].label);
     if (isPortrait) {
       return Stack(
         clipBehavior: .none,

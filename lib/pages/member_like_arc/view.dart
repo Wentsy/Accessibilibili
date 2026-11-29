@@ -52,6 +52,8 @@ class _MemberLikeArcPageState extends State<MemberLikeArcPage> {
       ),
       body: refreshIndicator(
         onRefresh: _ctr.onRefresh,
+        onA11yRefresh: _ctr.onVoiceOverRefresh,
+        onA11yLoadMore: _ctr.onA11yLoadMore,
         child: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [

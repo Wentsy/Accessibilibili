@@ -168,6 +168,7 @@ class _ArticlePageState extends CommonDynPageState<ArticlePage>
             child: MiniScaffold(
               body: refreshIndicator(
                 onRefresh: controller.onRefresh,
+                onA11yRefresh: controller.onVoiceOverRefresh,
                 child: ReplyScrollView(
                   replyController: controller,
                   physics: const AlwaysScrollableScrollPhysics(),

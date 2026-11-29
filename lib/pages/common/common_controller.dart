@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'package:PiliPlus/common/a11y/a11y_action_feedback.dart';
 
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -32,7 +33,23 @@ mixin ScrollOrRefreshMixin {
 abstract class CommonController<R, T> extends GetxController
     with ScrollOrRefreshMixin {
   @override
-  late final ScrollController scrollController = RefreshableScrollController(onRefresh);
+  late final ScrollController scrollController = RefreshableScrollController(onVoiceOverRefresh, loadMore: voiceOverLoadMore);
+
+  Future<void> Function()? get voiceOverLoadMore => null;
+
+  Future<void> onVoiceOverRefresh() async {
+    if (isLoading) {
+      a11yActionFeedback(message: '正在載入，請稍候');
+      return;
+    }
+    a11yActionFeedback(message: '正在重新整理');
+    try {
+      await onRefresh();
+      a11yActionFeedback(message: loadingState.value.isSuccess ? '重新整理完成' : '重新整理失敗');
+    } catch (_) {
+      a11yActionFeedback(message: '重新整理失敗');
+    }
+  }
 
   bool isLoading = false;
   Rx<LoadingState> get loadingState;

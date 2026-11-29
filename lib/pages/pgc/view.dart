@@ -58,6 +58,8 @@ class _PgcPageState extends State<PgcPage> with AutomaticKeepAliveClientMixin {
     final ThemeData theme = Theme.of(context);
     return refreshIndicator(
       onRefresh: controller.onRefresh,
+      onA11yRefresh: controller.onVoiceOverRefresh,
+      onA11yLoadMore: controller.onA11yLoadMore,
       child: CustomScrollView(
         controller: controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),

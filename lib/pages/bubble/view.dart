@@ -56,6 +56,8 @@ class _BubblePageState extends State<BubblePage>
     final padding = MediaQuery.viewPaddingOf(context);
     Widget child = refreshIndicator(
       onRefresh: _controller.onRefresh,
+      onA11yRefresh: _controller.onVoiceOverRefresh,
+      onA11yLoadMore: _controller.onA11yLoadMore,
       child: CustomScrollView(
         physics: const AlwaysScrollableScrollPhysics(),
         controller: _controller.scrollController,

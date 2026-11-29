@@ -697,7 +697,7 @@ private final class IOSTextLinkRotor {
           // pageScrolled is the UIKit-native accessibility notification for a
           // completed VoiceOver scroll gesture. An empty position string keeps
           // the native scroll cue without adding extra spoken wording.
-          UIAccessibility.post(notification: .pageScrolled, argument: "")
+          UIAccessibility.post(notification: .pageScrolled, argument: call.arguments as? String ?? "")
         }
         result(nil)
       case "setRichTextEmotes":

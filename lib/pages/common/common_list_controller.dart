@@ -11,6 +11,9 @@ abstract class CommonListController<R, T> extends CommonController<R, T> {
   bool _lastRequestSucceeded = false;
   bool get lastRequestSucceeded => _lastRequestSucceeded;
 
+  @override
+  Future<void> onVoiceOverRefresh() => onA11yRefresh();
+
   /// Explicit VoiceOver feed actions only. Automatic prefetch remains silent.
   Future<void> onA11yRefresh({
     String label = '頁面',

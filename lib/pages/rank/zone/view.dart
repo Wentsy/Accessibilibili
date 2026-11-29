@@ -40,6 +40,7 @@ class _ZonePageState extends State<ZonePage>
     super.build(context);
     return refreshIndicator(
       onRefresh: controller.onRefresh,
+      onA11yRefresh: controller.onVoiceOverRefresh,
       child: CustomScrollView(
         controller: controller.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),

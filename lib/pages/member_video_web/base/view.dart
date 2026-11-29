@@ -64,6 +64,8 @@ abstract class BaseVideoWebState<
       ),
       body: refreshIndicator(
         onRefresh: controller.onRefresh,
+        onA11yRefresh: controller.onVoiceOverRefresh,
+        onA11yLoadMore: controller.onA11yLoadMore,
         child: CustomScrollView(
           physics: ReloadScrollPhysics(controller: controller),
           slivers: [
