@@ -56,7 +56,8 @@ abstract final class DownloadHttp {
           response.supportFormats!,
           Pref.preferCodecs,
         );
-        final videoUrl = VideoUtils.getCdnUrl(videoDash.playUrls);
+        final videoUrls = videoDash.playUrls.toList();
+        final videoUrl = VideoUtils.getCdnUrl(videoUrls);
 
         entry
           ..typeTag = targetQuality.toString()
@@ -69,6 +70,7 @@ abstract final class DownloadHttp {
         final Type2File videoFile = Type2File(
           id: videoDash.id,
           baseUrl: videoUrl,
+          backupUrl: videoUrls.where((url) => url != videoUrl).toList(),
           bandwidth: videoDash.bandWidth!,
           codecid: videoDash.codecid!,
           size: 0,
@@ -88,14 +90,13 @@ abstract final class DownloadHttp {
             audioList,
             preferAudioQa,
           );
-          final audioUrl = VideoUtils.getCdnUrl(
-            audioDash.playUrls,
-            isAudio: true,
-          );
+          final audioUrls = audioDash.playUrls.toList();
+          final audioUrl = VideoUtils.getCdnUrl(audioUrls, isAudio: true);
           audioFileList = [
             Type2File(
               id: audioDash.id,
               baseUrl: audioUrl,
+              backupUrl: audioUrls.where((url) => url != audioUrl).toList(),
               bandwidth: audioDash.bandWidth!,
               codecid: audioDash.codecid!,
               size: 0,
@@ -118,15 +119,17 @@ abstract final class DownloadHttp {
         );
       } else {
         final first = response.durl!.first;
+        final segmentUrls = first.playUrls.toList();
+        final segmentUrl = VideoUtils.getCdnUrl(segmentUrls);
         final List<Type1Segment> segmentList = [
           Type1Segment(
-            backupUrls: [],
+            backupUrls: segmentUrls.where((url) => url != segmentUrl).toList(),
             bytes: first.size!,
             duration: first.length!,
             md5: '',
             metaUrl: '',
             order: first.order!,
-            url: VideoUtils.getCdnUrl(first.playUrls),
+            url: segmentUrl,
           ),
         ];
         final FormatItem? formatItem = response.supportFormats

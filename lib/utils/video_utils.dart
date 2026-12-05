@@ -34,6 +34,15 @@ abstract final class VideoUtils {
       return urls.first;
     }
 
+    // Prefer an API-provided URL for the requested CDN. Signed query strings
+    // are issued for a specific host and must not be copied to another host.
+    final requestedHost = defaultCDNService.host;
+    if (requestedHost != null) {
+      for (final url in urls) {
+        if (Uri.tryParse(url)?.host == requestedHost) return url;
+      }
+    }
+
     if (defaultCDNService == CDNService.akamai &&
         !(isAudio && disableAudioCDN)) {
       // Akamai URLs have their own signature (e.g. hdnts). Replacing another
@@ -53,6 +62,10 @@ abstract final class VideoUtils {
       last = url;
       if (_mirrorRegex.hasMatch(url)) {
         final uri = Uri.parse(url);
+        if (uri.host == CDNService.akamai.host ||
+            uri.queryParameters.containsKey('hdnts')) {
+          return url;
+        }
         if (uri.queryParameters['os'] == 'mcdn') {
           // upos-sz-mirrorcoso1.bilivideo.com os=mcdn
           mcdnUpgcxcode = url;
