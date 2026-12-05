@@ -34,6 +34,11 @@ jobs:
         shell: pwsh
         run: lib/scripts/patch.ps1 iOS
 
+      - name: Run download and CDN tests
+        run: |
+          flutter pub get
+          flutter test test/download_manager_test.dart test/utils/cdn_url_test.dart
+
       - name: Build iOS
         run: |
           flutter build ios --release --no-codesign --dart-define-from-file=pili_release.json --no-pub

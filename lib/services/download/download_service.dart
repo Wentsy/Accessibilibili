@@ -501,6 +501,7 @@ class DownloadService extends GetxService {
           final first = mediaFileInfo.segmentList.first;
           _downloadManager = DownloadManager(
             url: first.url,
+            backupUrls: first.backupUrls,
             headers: mediaFileInfo.httpHeader,
             path: path.join(videoDir.path, PathUtils.videoNameType1),
             onReceiveProgress: (received, total) {
@@ -514,6 +515,7 @@ class DownloadService extends GetxService {
         case Type2 mediaFileInfo:
           _downloadManager = DownloadManager(
             url: mediaFileInfo.video.first.baseUrl,
+            backupUrls: mediaFileInfo.video.first.backupUrl ?? const [],
             headers: mediaFileInfo.httpHeader,
             path: path.join(videoDir.path, PathUtils.videoNameType2),
             onReceiveProgress: (received, total) {
@@ -527,6 +529,7 @@ class DownloadService extends GetxService {
           if (audio != null && audio.isNotEmpty) {
             _audioDownloadManager = DownloadManager(
               url: audio.first.baseUrl,
+              backupUrls: audio.first.backupUrl ?? const [],
               headers: mediaFileInfo.httpHeader,
               path: path.join(videoDir.path, PathUtils.audioNameType2),
               onReceiveProgress: null,
@@ -574,6 +577,7 @@ class DownloadService extends GetxService {
         videos.add(file);
         final manager = DownloadManager(
           url: segment.url,
+          backupUrls: segment.backupUrls,
           path: file,
           headers: media.httpHeader,
           onReceiveProgress: (received, _) {

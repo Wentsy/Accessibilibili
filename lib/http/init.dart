@@ -32,6 +32,8 @@ class Request {
   static Dio? _http11Dio;
   static Dio get http11Dio =>
       _http11Dio ??= _enableHttp2 ? _cloneHttp11Dio() : dio;
+  static Dio? _downloadDio;
+  static Dio get downloadDio => _downloadDio ??= _createDownloadDio();
   factory Request() => _instance;
 
   /// 设置cookie
@@ -115,6 +117,21 @@ class Request {
     return h11;
   }
 
+  static Dio _createDownloadDio() {
+    final adapter = _enableHttp2
+        ? (dio.httpClientAdapter as Http2Adapter).fallbackAdapter
+        : dio.httpClientAdapter;
+    return Dio(
+      BaseOptions(
+        connectTimeout: const Duration(milliseconds: 15000),
+        receiveTimeout: const Duration(milliseconds: 30000),
+        persistentConnection: true,
+        validateStatus: (status) =>
+            status != null && status >= 200 && status < 300,
+      ),
+    )..httpClientAdapter = adapter;
+  }
+
   static Timer? _networkChangeDebounce;
 
   static void _onConnectivityChanged(List<ConnectivityResult> result) {
@@ -186,10 +203,12 @@ class Request {
           ..fallbackAdapter.close(force: true)
           ..fallbackAdapter = h11;
         _http11Dio?.httpClientAdapter = h11;
+        _downloadDio?.httpClientAdapter = h11;
       } else {
         dio
           ..httpClientAdapter.close(force: true)
           ..httpClientAdapter = h11;
+        _downloadDio?.httpClientAdapter = h11;
       }
     } catch (_) {}
   }

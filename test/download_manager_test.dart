@@ -108,4 +108,118 @@ void main() {
     expect(error, isNotNull);
     expect(file.existsSync(), isFalse);
   });
+
+  test('fresh download sends Range bytes=0- so CDNs requiring Range succeed', () async {
+    final manager = await download((options) {
+      expect(options.headers['range'], 'bytes=0-');
+      return ResponseBody.fromBytes([1, 2, 3, 4], 206, headers: {
+        'content-length': ['4'],
+        'content-range': ['bytes 0-3/4'],
+      });
+    });
+    expect(manager.status, DownloadStatus.completed);
+    expect(error, isNull);
+    expect(await file.readAsBytes(), [1, 2, 3, 4]);
+  });
+
+  test('403 on open-ended Range falls back to bounded chunked requests', () async {
+    final ranges = <String?>[];
+    client.httpClientAdapter = ResponseAdapter((options) {
+      final range = options.headers['range'] as String?;
+      ranges.add(range);
+      return switch (range) {
+        'bytes=0-' => ResponseBody.fromBytes([], 403),
+        'bytes=0-2' => ResponseBody.fromBytes([1, 2, 3], 206, headers: {
+          'content-length': ['3'],
+          'content-range': ['bytes 0-2/5'],
+        }),
+        'bytes=3-4' => ResponseBody.fromBytes([4, 5], 206, headers: {
+          'content-length': ['2'],
+          'content-range': ['bytes 3-4/5'],
+        }),
+        _ => throw StateError('unexpected range: $range'),
+      };
+    });
+    final manager = DownloadManager(
+      url: 'https://video.example/test',
+      path: file.path,
+      client: client,
+      chunkSize: 3,
+      onDone: ([e]) => error = e,
+    );
+    await manager.task;
+    expect(ranges, ['bytes=0-', 'bytes=0-2', 'bytes=3-4']);
+    expect(manager.status, DownloadStatus.completed);
+    expect(error, isNull);
+    expect(await file.readAsBytes(), [1, 2, 3, 4, 5]);
+  });
+
+  test('akamaized.net uses bounded chunked ranges directly', () async {
+    final ranges = <String?>[];
+    client.httpClientAdapter = ResponseAdapter((options) {
+      final range = options.headers['range'] as String?;
+      ranges.add(range);
+      return switch (range) {
+        'bytes=0-1' => ResponseBody.fromBytes([10, 20], 206, headers: {
+          'content-length': ['2'],
+          'content-range': ['bytes 0-1/4'],
+        }),
+        'bytes=2-3' => ResponseBody.fromBytes([30, 40], 206, headers: {
+          'content-length': ['2'],
+          'content-range': ['bytes 2-3/4'],
+        }),
+        _ => throw StateError('unexpected range: $range'),
+      };
+    });
+    final manager = DownloadManager(
+      url: 'https://upos-hz-mirrorakam.akamaized.net/upgcxcode/test.m4s',
+      path: file.path,
+      client: client,
+      chunkSize: 2,
+      onDone: ([e]) => error = e,
+    );
+    await manager.task;
+    expect(ranges, ['bytes=0-1', 'bytes=2-3']);
+    expect(manager.status, DownloadStatus.completed);
+    expect(error, isNull);
+    expect(await file.readAsBytes(), [10, 20, 30, 40]);
+  });
+
+  test('primary URL failure falls back to backupUrls and resumes cleanly', () async {
+    final requestedUrls = <String>[];
+    client.httpClientAdapter = ResponseAdapter((options) {
+      requestedUrls.add(options.uri.toString());
+      final range = options.headers['range'] as String?;
+      if (options.uri.host == 'primary.example') {
+        if (range == 'bytes=0-') {
+          return ResponseBody.fromBytes([1, 2], 206, headers: {
+            'content-length': ['2'],
+            'content-range': ['bytes 0-1/4'],
+          });
+        }
+        return ResponseBody.fromBytes([], 502);
+      }
+      expect(range, 'bytes=2-');
+      return ResponseBody.fromBytes([3, 4], 206, headers: {
+        'content-length': ['2'],
+        'content-range': ['bytes 2-3/4'],
+      });
+    });
+    final manager = DownloadManager(
+      url: 'https://primary.example/video.m4s',
+      backupUrls: const ['https://backup.example/video.m4s'],
+      path: file.path,
+      client: client,
+      onDone: ([e]) => error = e,
+    );
+    await manager.task;
+    expect(requestedUrls, [
+      'https://primary.example/video.m4s',
+      'https://primary.example/video.m4s',
+      'https://backup.example/video.m4s',
+    ]);
+    expect(manager.status, DownloadStatus.completed);
+    expect(error, isNull);
+    expect(await file.readAsBytes(), [1, 2, 3, 4]);
+  });
 }
