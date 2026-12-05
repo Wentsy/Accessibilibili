@@ -39,7 +39,10 @@ abstract final class VideoUtils {
     final requestedHost = defaultCDNService.host;
     if (requestedHost != null) {
       for (final url in urls) {
-        if (Uri.tryParse(url)?.host == requestedHost) return url;
+        if (Uri.tryParse(url)?.host == requestedHost &&
+            !(isAudio && disableAudioCDN)) {
+          return url;
+        }
       }
     }
 
