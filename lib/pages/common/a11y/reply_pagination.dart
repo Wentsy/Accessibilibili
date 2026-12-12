@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_reading_layout.dart';
 import 'package:PiliPlus/common/a11y/reply_reading_trace.dart';
 import 'dart:async' show scheduleMicrotask;
 import 'package:PiliPlus/common/a11y/reply_batch_cache.dart';
@@ -231,35 +232,38 @@ class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
           ModalRoute.of(context)?.isCurrent != false && useIosReplyReading(context));
     });
     final footer = widget.itemCount - 1;
-    return SliverMainAxisGroup(
-      slivers: [
-        ..._cache.build(
-          replies: widget.controller.loadingState.value.dataOrNull,
-          rows: footer,
-          starts: _batchStarts,
-          buildBatch: (start, end) => SliverToBoxAdapter(
-            key: ValueKey(start),
-            child: Semantics(
-              container: true,
-              explicitChildNodes: true,
-              // Root comment and sort controls occupy positions 0 and 1.
-              sortKey: OrdinalSortKey(start + 2.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var index = start; index < end; index++)
-                    widget.itemBuilder(context, index),
-                ],
+    return ReplyReadingLayout(
+      key: ObjectKey(widget.controller),
+      child: SliverMainAxisGroup(
+        slivers: [
+          ..._cache.build(
+            replies: widget.controller.loadingState.value.dataOrNull,
+            rows: footer,
+            starts: _batchStarts,
+            buildBatch: (start, end) => SliverToBoxAdapter(
+              key: ValueKey(start),
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                // Root comment and sort controls occupy positions 0 and 1.
+                sortKey: OrdinalSortKey(start + 2.0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var index = start; index < end; index++)
+                      widget.itemBuilder(context, index),
+                  ],
+                ),
               ),
             ),
           ),
-        ),
-        SliverToBoxAdapter(
-          key: const ValueKey('reading-footer'),
-          child: widget.itemBuilder(context, footer),
-        ),
-      ],
+          SliverToBoxAdapter(
+            key: const ValueKey('reading-footer'),
+            child: widget.itemBuilder(context, footer),
+          ),
+        ],
+      ),
     );
   }
 }

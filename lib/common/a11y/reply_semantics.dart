@@ -1,3 +1,4 @@
+import 'reply_reading_layout.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'reply_reading_trace.dart';
 import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart' show useIosReplyReading;
@@ -108,6 +109,8 @@ class ReplyA11ySemantics extends StatelessWidget {
         ? displayLabel
         : '$displayLabel，$commentTime評論';
     final nativeReading = useIosReplyReading(context);
+    final layout = nativeReading ? ReplyLayoutScope.of(context) : null;
+    final compact = layout?.compact ?? false;
     final prefix = nativeReading ? 'a11y-list-reply' : 'a11y-read-reply';
     final identifier = '$prefix|${replyItem.oid}|${replyItem.id}';
     return TextLinkRotor(
@@ -162,13 +165,18 @@ class ReplyA11ySemantics extends StatelessWidget {
             label: action == Int64.TWO ? '取消踩' : '点踩这条评论',
           ): () =>
               _toggleDislike(context),
+          if (layout != null)
+            CustomSemanticsAction(label: compact ? '恢復完整排版' : '開啟精簡朗讀'): () {
+              layout.toggle(context);
+              a11yActionFeedback(message: compact ? '已恢復完整排版' : '已開啟精簡朗讀');
+            },
           if (nativeReading)
             const CustomSemanticsAction(label: '複製朗讀診斷'): () async {
               final position = Scrollable.maybeOf(context)?.position;
               if (position == null) return;
               try {
                 await Clipboard.setData(ClipboardData(
-                  text: '${ReplyReadingTrace.of(position).report(position)}\n${replyNeighborStatus()}',
+                  text: '${ReplyReadingTrace.of(position).report(position)}\n排版 ${compact ? "精簡" : "完整"}\n${replyNeighborStatus()}',
                 ));
                 a11yActionFeedback(message: '已複製朗讀診斷');
               } catch (_) {
@@ -176,7 +184,9 @@ class ReplyA11ySemantics extends StatelessWidget {
               }
             },
         },
-        child: ExcludeSemantics(child: child),
+        child: ExcludeSemantics(
+          child: compact ? CompactReplyPreview(label: displayLabel, onTap: onTap) : child,
+        ),
       ),
     );
   }
