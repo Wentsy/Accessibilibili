@@ -168,7 +168,7 @@ class ReplyA11ySemantics extends StatelessWidget {
               if (position == null) return;
               try {
                 await Clipboard.setData(ClipboardData(
-                  text: ReplyReadingTrace.of(position).report(position),
+                  text: '${ReplyReadingTrace.of(position).report(position)}\n${replyNeighborStatus()}',
                 ));
                 a11yActionFeedback(message: '已複製朗讀診斷');
               } catch (_) {

@@ -179,12 +179,47 @@ void _onFocus(SemanticsActionEvent event) {
 
 int? _focusedNode;
 
+// Inspect only on explicit copy, never during normal swipe navigation.
+String replyNeighborStatus() {
+  final id = _focusedNode;
+  if (id == null) return '無目前焦點';
+  for (final view in WidgetsBinding.instance.renderViews) {
+    if (view.flutterView != WidgetsBinding.instance.platformDispatcher.implicitView) continue;
+    final row = view.owner?.semanticsOwner?.getSemanticsNode(id);
+    if (row == null || !row.identifier.startsWith('a11y-list-reply|')) continue;
+    final key = row.sortKey;
+    if (key is! OrdinalSortKey) return '無排序資料';
+    final group = row.parent;
+    if (group == null) break;
+    SemanticsNode? next;
+    void inspect(SemanticsNode node) {
+      final order = node.sortKey;
+      if (order is OrdinalSortKey && order.order == key.order + 1 &&
+          node.identifier.startsWith('a11y-list-reply|')) {
+        next = node;
+        return;
+      }
+      node.visitChildren((child) {
+        inspect(child);
+        return next == null;
+      });
+    }
+    inspect(group.parent ?? group);
+    final match = next;
+    if (match == null) return '鄰近群組未找到下一則';
+    return '下一則 ${match.flagsCollection.isHidden || match.isInvisible ? "隱藏" : "可見"} '
+        '${match.parent == group ? "同批" : "跨批"} 高度 ${match.rect.height.round()}';
+  }
+  return '未找到評論焦點';
+}
+
 // Keep the adjacent row exposed before VoiceOver runs out of visible nodes.
 // Compare content coordinates so our own jump does not reverse the direction.
 void _revealNeighbor(
   ScrollPosition position,
   Rect rect, {
   bool forwardOnly = false,
+  bool readingReply = false,
 }) {
   if (!position.hasContentDimensions ||
       !position.hasPixels ||
@@ -211,11 +246,14 @@ void _revealNeighbor(
     return;
   final down = rect.top >= height || (rect.bottom > 0 && movement >= 0);
   final gap = down ? height - rect.bottom : rect.top;
-  if (gap > height * 0.18) return;
-  // Reveal the trailing edge even if a single comment exceeds the viewport.
-  // Leave more than one short row ahead. A 100px row on a 400px
-  // viewport can now advance twice before the next semantics update.
-  final delta = (height * 0.46 - gap) * (down ? sign : -sign);
+  // A tall reply may already have been revealed by showOnScreen. Moving
+  // another 46% puts its centre at or behind the sticky header. Expose a
+  // narrow strip of the adjacent reply instead. Short rows retain the
+  // original look-ahead, including grids and non-comment feeds.
+  final tallReply = readingReply && rect.height >= height * 0.55;
+  final preview = tallReply ? (height * 0.15).clamp(0.0, 48.0) : height * 0.46;
+  if (gap >= preview || gap > height * 0.18) return;
+  final delta = (preview - gap) * (down ? sign : -sign);
   if (forwardOnly && delta < 0) return;
   final target = (position.pixels + delta)
       .clamp(position.minScrollExtent, position.maxScrollExtent)
@@ -383,12 +421,13 @@ void a11yEnsureVisible(
         _replyWait[position] = (row: WeakReference(context), generation: generation);
         return;
       }
-      _revealNeighbor(position, rect, forwardOnly: forwardOnly);
+      _revealNeighbor(position, rect,
+          forwardOnly: forwardOnly, readingReply: followReply);
       if (followReply && position.hasContentDimensions && rect.isFinite &&
           position.maxScrollExtent.isFinite) {
         ReplyReadingTrace.of(position).record(
           '${recovered ? "補焦點" : forwardRecovery ? "接續" : "焦點"} '
-          '下緣 ${rect.bottom.round()} 捲動 ${before.round()}→${position.pixels.round()}/${position.maxScrollExtent.round()}',
+          '上下緣 ${rect.top.round()}/${rect.bottom.round()} 捲動 ${before.round()}→${position.pixels.round()}/${position.maxScrollExtent.round()}',
         );
       }
       if (followReply && position.hasContentDimensions &&

@@ -282,6 +282,7 @@ void main() {
         checkNativeReplyFocus(node.id);
         await tester.pumpAndSettle();
         expect(callbacks.length, i + 1);
+        if (i % 18 == 17) expect(replyNeighborStatus(), contains('跨批'));
       }
       expect(callbacks, List.generate(90, (i) => i));
       final report = ReplyReadingTrace.of(controller.position)
@@ -301,6 +302,105 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
   });
+
+  testWidgets(
+    '347-point reply viewport retains the tenth comment after native reveal',
+    (tester) async {
+      // Heights from the differences between successive content-space bottoms.
+      const heights = <double>[
+        428,
+        347,
+        283,
+        318,
+        306,
+        231,
+        257,
+        409,
+        306,
+        360,
+        300,
+        500,
+      ];
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 347),
+            accessibleNavigation: true,
+          ),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: 390,
+                height: 347,
+                child: CustomScrollView(
+                  controller: controller,
+                  cacheExtent: 694,
+                  slivers: [
+                    SliverToBoxAdapter(
+                      child: Semantics(
+                        container: true,
+                        explicitChildNodes: true,
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (var i = 0; i < heights.length; i++)
+                              Builder(
+                                builder: (context) => Semantics(
+                                  key: ValueKey(i + 1),
+                                  label: 'Reply $i',
+                                  identifier: 'a11y-list-reply|1|$i',
+                                  sortKey: OrdinalSortKey(i + 1.0),
+                                  container: true,
+                                  onDidGainAccessibilityFocus: () =>
+                                      a11yEnsureVisible(
+                                        context,
+                                        readingReply: true,
+                                      ),
+                                  child: SizedBox(height: heights[i]),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final (row, offset) in [
+        (8, 2170.0),
+        (9, 2538.0),
+        (10, 2885.0),
+        (9, 2579.0),
+        (10, 2885.0),
+      ]) {
+        controller.jumpTo(offset);
+        await tester.pumpAndSettle();
+        focus(tester, row);
+        await tester.pumpAndSettle();
+        final box = tester.getRect(find.byKey(ValueKey(row)));
+        final viewport = tester.getRect(find.byType(CustomScrollView));
+        expect(viewport.contains(box.center), isTrue);
+        if (row == 10) {
+          expect(controller.offset, 2946);
+          expect(replyNeighborStatus(), contains('可見 同批'));
+          final next = tester.getRect(find.byKey(const ValueKey(11)));
+          expect(viewport.intersect(next).height, 48);
+          expect(
+            tester
+                .getSemantics(find.byKey(const ValueKey(11)))
+                .flagsCollection
+                .isHidden,
+            isFalse,
+          );
+        }
+      }
+    },
+  );
 
   testWidgets('middle row focus does not request a rendering frame', (
     tester,
