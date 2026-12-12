@@ -1,17 +1,28 @@
 import 'dart:ui' as ui;
 
-import 'package:material_ui/material_ui.dart';
+import 'package:PiliPlus/common/a11y/reduced_motion.dart';
+import 'package:flutter/material.dart';
 
-class Skeleton extends StatefulWidget {
+class Skeleton extends StatelessWidget {
   final Widget child;
 
   const Skeleton({super.key, required this.child});
 
   @override
-  State<Skeleton> createState() => _SkeletonState();
+  Widget build(BuildContext context) =>
+      reduceIosMotion(context) ? child : _Shimmer(child: child);
 }
 
-class _SkeletonState extends State<Skeleton>
+class _Shimmer extends StatefulWidget {
+  const _Shimmer({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_Shimmer> createState() => _SkeletonState();
+}
+
+class _SkeletonState extends State<_Shimmer>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
   late Color color;

@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/common/a11y/reduced_motion.dart';
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart';
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -122,12 +123,7 @@ class _VoiceOverGlobalScrollBridge extends StatelessWidget {
             : scope?.refresh ?? list?.refresh);
         return;
       }
-      position
-          .animateTo(
-            target.toDouble(),
-            duration: const Duration(milliseconds: 160),
-            curve: Curves.easeOutCubic,
-          )
+      moveAccessibilityPage(context, position, target.toDouble())
           .whenComplete(notifyIosVoiceOverPageScrolled);
       return;
     }

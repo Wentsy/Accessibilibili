@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart';
 import 'package:PiliPlus/common/assets.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/models/common/image_type.dart';
@@ -64,6 +65,7 @@ class NetworkImgLayer extends StatelessWidget {
     required bool isEmote,
     required bool isAvatar,
   }) {
+    final instant = reduceIosMotion(context);
     int? memCacheWidth, memCacheHeight;
     if (cacheWidth ?? width <= height) {
       memCacheWidth = width.cacheSize(context);
@@ -81,8 +83,8 @@ class NetworkImgLayer extends StatelessWidget {
       memCacheHeight: memCacheHeight,
       fit: fit,
       alignment: alignment,
-      fadeOutDuration: fadeOutDuration,
-      fadeInDuration: fadeInDuration,
+      fadeOutDuration: instant ? Duration.zero : fadeOutDuration,
+      fadeInDuration: instant ? Duration.zero : fadeInDuration,
       filterQuality: FilterQuality.low,
       placeholder: (_, _) =>
           getPlaceHolder?.call() ??

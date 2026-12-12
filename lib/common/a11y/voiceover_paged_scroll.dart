@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart';
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:flutter/material.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart';
@@ -69,12 +70,7 @@ class VoiceOverPagedScroll extends StatelessWidget {
       return;
     }
 
-    position
-        .animateTo(
-          target.toDouble(),
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-        )
+    moveAccessibilityPage(context, position, target.toDouble())
         .whenComplete(notifyIosVoiceOverPageScrolled);
   }
 
