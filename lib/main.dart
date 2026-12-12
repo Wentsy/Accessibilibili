@@ -94,7 +94,7 @@ Future<void> _initAppPath() async {
 
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
-  await initIosAccessibilityActions();
+  final accessibilityReady = initIosAccessibilityActions();
   MediaKit.ensureInitialized();
   await _initAppPath();
   try {
@@ -106,6 +106,7 @@ void main() async {
   }
   ScaledWidgetsFlutterBinding.instance.scaleFactor = Pref.uiScale;
   await Future.wait([
+    accessibilityReady,
     _initDownPath(),
     _initTmpPath(),
     CacheManager.ensureInitialized(),

@@ -731,8 +731,13 @@ private final class IOSTextLinkRotor {
     guard UIAccessibility.isVoiceOverRunning,
           let element = notification.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? NSObject,
           let semantics = NSClassFromString("SemanticsObject"),
-          element.isKind(of: semantics),
-          element.responds(to: NSSelectorFromString("uid")),
+          element.isKind(of: semantics) else { return }
+    // These cards and replies already have Flutter focus callbacks. Avoid
+    // sending a second platform message and serializing their semantics.
+    if let identifier = (element as? UIAccessibilityElement)?.accessibilityIdentifier,
+       identifier.hasPrefix("a11y-list-reply|") ||
+       identifier.hasPrefix("a11y-read-reply|") { return }
+    guard element.responds(to: NSSelectorFromString("uid")),
           let uid = element.value(forKey: "uid") as? NSNumber else { return }
     accessibilityChannel?.invokeMethod("readingFocus", arguments: uid)
   }

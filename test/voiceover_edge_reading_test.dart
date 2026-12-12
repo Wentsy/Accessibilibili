@@ -133,6 +133,28 @@ void main() {
       },
     );
   }
+  testWidgets('middle row focus does not request a rendering frame', (
+    tester,
+  ) async {
+    await show(tester);
+    focus(tester, 1);
+    await tester.idle();
+    expect(tester.binding.hasScheduledFrame, isFalse);
+    expect(controller.offset, 0);
+  });
+
+  testWidgets('20 swipes need at most nine scroll updates', (tester) async {
+    await show(tester);
+    var jumps = 0;
+    controller.addListener(() => jumps++);
+    for (var i = 0; i < 20; i++) {
+      expect(controller.offset + 400, greaterThan(i * 100));
+      focus(tester, i);
+      await tester.pumpAndSettle();
+    }
+    expect(jumps, inInclusiveRange(1, 9));
+  });
+
   testWidgets('same-row grid swipes keep the viewport stable', (tester) async {
     await show(tester, grid: true);
     for (var i = 0; i < 40; i += 2) {
@@ -173,7 +195,7 @@ void main() {
     await show(tester, reverse: true);
     focus(tester, 3);
     await tester.pumpAndSettle();
-    expect(controller.offset, 128);
+    expect(controller.offset, 184);
   });
   testWidgets('manual paging allows the next swipe to resume', (tester) async {
     await show(tester);

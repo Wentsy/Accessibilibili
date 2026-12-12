@@ -1,6 +1,8 @@
 name: Build for iOS
 
 on:
+  push:
+    branches: ['test/ios27-voiceover-fast']
   workflow_call:
     inputs:
       tag:
@@ -12,6 +14,7 @@ on:
 
 jobs:
   build-macos-app:
+    if: github.event_name != 'push' || contains(github.event.head_commit.message, '[ios-test]')
     name: Release IOS
     runs-on: macos-26
     steps:

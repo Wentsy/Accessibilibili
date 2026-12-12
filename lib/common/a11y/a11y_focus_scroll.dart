@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
 
@@ -53,6 +54,27 @@ void voiceOverNativeFocus(int id) {
   }
 }
 
+// Focus callbacks run before Flutter dispatches the row's own action.
+// Defer until that dispatch has finished, without forcing a layout frame
+// for every swipe. If layout is pending, wait for fresh coordinates.
+void _afterFocus(VoidCallback check) {
+  final binding = WidgetsBinding.instance;
+  if (_edgeReading &&
+      binding.schedulerPhase == SchedulerPhase.idle &&
+      !binding.hasScheduledFrame) {
+    scheduleMicrotask(() {
+      if (binding.hasScheduledFrame) {
+        binding.addPostFrameCallback((_) => check());
+      } else {
+        check();
+      }
+    });
+    return;
+  }
+  binding.addPostFrameCallback((_) => check());
+  binding.ensureVisualUpdate();
+}
+
 void _onFocus(SemanticsActionEvent event) {
   if (event.type == SemanticsAction.didLoseAccessibilityFocus) {
     if (event.nodeId == _focusedNode) _focusGeneration++;
@@ -62,7 +84,7 @@ void _onFocus(SemanticsActionEvent event) {
   _focusedNode = event.nodeId;
   final generation = ++_focusGeneration;
   final binding = WidgetsBinding.instance;
-  binding.addPostFrameCallback((_) {
+  _afterFocus(() {
     if (generation != _focusGeneration ||
         DateTime.now().millisecondsSinceEpoch <
             _a11yFocusScrollSuppressedUntilMs)
@@ -93,7 +115,6 @@ void _onFocus(SemanticsActionEvent event) {
       }
     }
   });
-  binding.ensureVisualUpdate();
 }
 
 int? _focusedNode;
@@ -132,7 +153,9 @@ void _revealNeighbor(
   final gap = down ? height - rect.bottom : rect.top;
   if (gap > height * 0.18) return;
   // Reveal the trailing edge even if a single comment exceeds the viewport.
-  final delta = (height * 0.32 - gap) * (down ? sign : -sign);
+  // Leave more than one short row ahead. A 100px row on a 400px
+  // viewport can now advance twice before the next semantics update.
+  final delta = (height * 0.46 - gap) * (down ? sign : -sign);
   if (forwardOnly && delta < 0) return;
   final target = (position.pixels + delta)
       .clamp(position.minScrollExtent, position.maxScrollExtent)
@@ -223,7 +246,7 @@ void a11yEnsureVisible(
 
   final request = Object();
   _pendingReplyFocus[context] = request;
-  WidgetsBinding.instance.addPostFrameCallback((_) {
+  _afterFocus(() {
     // Focus may have moved while this frame was waiting to run. An old
     // request must not scroll the newly focused comment out of view.
     if (_pendingReplyFocus[context] != request) return;
@@ -328,8 +351,4 @@ void a11yEnsureVisible(
       duration: immediate ? Duration.zero : const Duration(milliseconds: 180),
     );
   });
-  // Accessibility actions can arrive while Flutter is idle. Registering a
-  // post-frame callback alone does not request a frame, so continuous reading
-  // could reach the last laid-out item before this callback ever runs.
-  WidgetsBinding.instance.ensureVisualUpdate();
 }

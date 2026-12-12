@@ -33,8 +33,30 @@ class _TextLinkRotorState extends State<TextLinkRotor> {
 
   void _focus() {
     if (!Platform.isIOS) return;
+    if (widget.links.isEmpty) {
+      final previous = _active;
+      if (previous != null) {
+        _active = null;
+        _send('clear', previous._id);
+      }
+      return;
+    }
     _active = this;
     _focusedLinks = List.of(widget.links);
+    if (!_handlerInstalled) {
+      _installHandler();
+      _handlerInstalled = true;
+    }
+    _send('focus', {
+      'id': _id,
+      'identifier': widget.identifier,
+      'labels': widget.links.map((link) => link.label).toList(),
+    });
+  }
+
+  static bool _handlerInstalled = false;
+
+  static void _installHandler() {
     _channel.setMethodCallHandler((call) async {
       final state = _active;
       final args = call.arguments;
@@ -48,11 +70,6 @@ class _TextLinkRotorState extends State<TextLinkRotor> {
       if (index is int && index >= 0 && index < state._focusedLinks.length) {
         state._focusedLinks[index].activate();
       }
-    });
-    _send('focus', {
-      'id': _id,
-      'identifier': widget.identifier,
-      'labels': widget.links.map((link) => link.label).toList(),
     });
   }
 

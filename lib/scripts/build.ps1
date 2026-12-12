@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep this iOS 27 import test build above the verified 6118 release.
-    $versionCode = [Math]::Max($versionCode, 6119)
+    # Keep the performance test above the previous 6119 import build.
+    $versionCode = [Math]::Max($versionCode, 6120)
 
     $commitHash = (git rev-parse HEAD).Trim()
 
