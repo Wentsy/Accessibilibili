@@ -590,19 +590,26 @@ private enum VoiceOverReplyReadingBridge {
       return nil
     }
 
-    let ordered = readingReplies(
-      under: ancestor.semanticObject,
-      group: group
-    )
-    guard let index = ordered.firstIndex(where: { $0 === semanticObject }) else {
-      return nil
+    // The two navigation getters only request a single step. Avoid building
+    // a snapshot that becomes stale as soon as the viewport advances.
+    var previous: NSObject?
+    var foundCurrent = false
+    let match = firstReadingMatch(under: ancestor.semanticObject, group: group) { row in
+      if delta < 0 {
+        if row === semanticObject { return true }
+        previous = row
+      } else {
+        if foundCurrent { return true }
+        foundCurrent = row === semanticObject
+      }
+      return false
     }
-
-    let target = index + delta
-    guard ordered.indices.contains(target) else {
-      return nil
+    guard let match = match else { return nil }
+    if delta < 0 {
+      guard let previous = previous else { return nil }
+      return nativeAccessibility(of: previous)
     }
-    return nativeAccessibility(of: ordered[target])
+    return nativeAccessibility(of: match)
   }
 
   private static func shouldCauseForwardPageTurn(_ object: AnyObject) -> Bool {
@@ -633,7 +640,7 @@ private enum VoiceOverReplyReadingBridge {
     under root: NSObject,
     group: String
   ) -> NSObject? {
-    // collectReadingReplies uses parent-before-children traversal. Its last
+    // firstReadingMatch uses parent-before-children traversal. Its last
     // match is therefore the first match in reversed children-before-parent
     // traversal, including when a reply has nested semantic descendants.
     for child in semanticChildren(of: root).reversed() {
@@ -662,40 +669,34 @@ private enum VoiceOverReplyReadingBridge {
       return false
     }
 
-    let ordered = readingReplies(
-      under: ancestor.semanticObject,
-      group: group
-    )
-    return ordered.first === semanticObject
+    let first = firstReadingMatch(under: ancestor.semanticObject, group: group) { _ in true }
+    return first === semanticObject
   }
 
-  private static func readingReplies(
-    under root: NSObject,
-    group: String
-  ) -> [NSObject] {
-    var result: [NSObject] = []
-    collectReadingReplies(root, group: group, into: &result)
-    return result
-  }
-
-  private static func collectReadingReplies(
-    _ object: NSObject,
+  // Preserve the original parent-before-children order and stop as soon as
+  // the requested row is known, even when replies are nested.
+  private static func firstReadingMatch(
+    under object: NSObject,
     group: String,
-    into result: inout [NSObject]
-  ) {
+    accepting: (NSObject) -> Bool
+  ) -> NSObject? {
     if
       let native = nativeAccessibility(of: object),
       let element = native as? UIAccessibilityElement,
       let identifier = element.accessibilityIdentifier,
       identifier.hasPrefix(group),
-      isReadingReply(native)
+      isReadingReply(native),
+      accepting(object)
     {
-      result.append(object)
+      return object
     }
 
     for child in semanticChildren(of: object) {
-      collectReadingReplies(child, group: group, into: &result)
+      if let match = firstReadingMatch(under: child, group: group, accepting: accepting) {
+        return match
+      }
     }
+    return nil
   }
 
   // MARK: - Flutter semantic ancestry

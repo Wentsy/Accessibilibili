@@ -15,8 +15,6 @@ import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
-import 'package:PiliPlus/utils/extension/context_ext.dart';
-import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/mobile_observer.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
@@ -55,7 +53,7 @@ class _MainAppState extends PopScopeState<MainApp>
       if (!mounted) return;
       // 順便重判一次方向，避免 useBottomNav 卡在關閉狀態（那時整排根本沒建立）。
       if (!_mainController.useSideBar) {
-        _mainController.useBottomNav = MediaQuery.sizeOf(context).isPortrait;
+        _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
       }
       setState(() => _navEpoch++);
     });
@@ -88,7 +86,7 @@ class _MainAppState extends PopScopeState<MainApp>
       }
     }
     if (!_mainController.useSideBar) {
-      _mainController.useBottomNav = MediaQuery.sizeOf(context).isPortrait;
+      _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
     }
   }
 
@@ -103,7 +101,7 @@ class _MainAppState extends PopScopeState<MainApp>
     // VoiceOver 也會記住舊的元素。這裡把狀態歸零、方向重判，
     // 再把導航列整棵重建一次，讓 VoiceOver 重新抓到它。
     if (!_mainController.useSideBar) {
-      _mainController.useBottomNav = MediaQuery.sizeOf(context).isPortrait;
+      _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
     }
     _mainController
       ..barOffset?.value = 0.0
@@ -268,7 +266,7 @@ class _MainAppState extends PopScopeState<MainApp>
 
   Widget _sideBar() {
     if (_mainController.navigationBars.length > 1) {
-      if (context.isTablet && _mainController.optTabletNav) {
+      if (MediaQuery.isTabletOf(context) && _mainController.optTabletNav) {
         return Padding(
           padding: const .only(top: 25),
           child: MediaQuery.removePadding(

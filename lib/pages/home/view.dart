@@ -9,7 +9,6 @@ import 'package:PiliPlus/pages/home/controller.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/pages/mine/controller.dart';
 import 'package:PiliPlus/utils/extension/get_ext.dart';
-import 'package:PiliPlus/utils/extension/size_ext.dart';
 import 'package:PiliPlus/utils/feed_back.dart';
 import 'package:get/get.dart';
 import 'package:material_design_icons_flutter/material_design_icons_flutter.dart';
@@ -162,8 +161,7 @@ class _HomePageState extends CommonPageState<HomePage>
     }
     return voiceOverTabController(_homeController.tabController, Column(
       children: [
-        if (!_mainController.useSideBar &&
-            MediaQuery.sizeOf(context).isPortrait)
+        if (!_mainController.useSideBar && MediaQuery.isPortraitOf(context))
           customAppBar(),
         tabBar,
         Expanded(

@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the reduced motion test above the previous 6120 import build.
-    $versionCode = [Math]::Max($versionCode, 6121)
+    # Keep the upstream performance test above the 6121 import build.
+    $versionCode = [Math]::Max($versionCode, 6122)
 
     $commitHash = (git rev-parse HEAD).Trim()
 

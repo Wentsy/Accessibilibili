@@ -191,6 +191,16 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
   });
+  testWidgets('latest swipe survives cancellation of a different row', (tester) async {
+    await show(tester);
+    tester.binding.scheduleFrame();
+    focus(tester, 1);
+    focus(tester, 3);
+    focus(tester, 1, lose: true);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 184);
+  });
+
   testWidgets('reverse list advances at the upper edge', (tester) async {
     await show(tester, reverse: true);
     focus(tester, 3);

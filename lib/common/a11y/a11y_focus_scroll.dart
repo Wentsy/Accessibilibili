@@ -10,6 +10,8 @@ final _lastCenter = Expando<double>();
 
 void setVoiceOverEdgeReading(bool enabled) {
   if (_edgeReading == enabled) return;
+  _queuedCheck = null;
+  _queuedContext = null;
   _edgeReading = enabled;
   _focusGeneration++;
   if (enabled) {
@@ -54,24 +56,43 @@ void voiceOverNativeFocus(int id) {
   }
 }
 
-// Focus callbacks run before Flutter dispatches the row's own action.
-// Defer until that dispatch has finished, without forcing a layout frame
-// for every swipe. If layout is pending, wait for fresh coordinates.
-void _afterFocus(VoidCallback check) {
+// Both the global listener and the row can report the same swipe. Only
+// the latest check can pass the generation guard during edge reading.
+VoidCallback? _queuedCheck;
+BuildContext? _queuedContext;
+bool _checkScheduled = false;
+
+void _runFocusCheck() {
+  final check = _queuedCheck;
+  _queuedCheck = null;
+  _queuedContext = null;
+  _checkScheduled = false;
+  check?.call();
+}
+
+void _afterFocus(VoidCallback check, {BuildContext? owner}) {
   final binding = WidgetsBinding.instance;
-  if (_edgeReading &&
-      binding.schedulerPhase == SchedulerPhase.idle &&
+  if (!_edgeReading) {
+    binding.addPostFrameCallback((_) => check());
+    binding.ensureVisualUpdate();
+    return;
+  }
+  _queuedCheck = check;
+  _queuedContext = owner;
+  if (_checkScheduled) return;
+  _checkScheduled = true;
+  if (binding.schedulerPhase == SchedulerPhase.idle &&
       !binding.hasScheduledFrame) {
     scheduleMicrotask(() {
       if (binding.hasScheduledFrame) {
-        binding.addPostFrameCallback((_) => check());
+        binding.addPostFrameCallback((_) => _runFocusCheck());
       } else {
-        check();
+        _runFocusCheck();
       }
     });
     return;
   }
-  binding.addPostFrameCallback((_) => check());
+  binding.addPostFrameCallback((_) => _runFocusCheck());
   binding.ensureVisualUpdate();
 }
 
@@ -168,6 +189,10 @@ final _pendingReplyFocus = <BuildContext, Object>{};
 final _deferredReplyFocus = <BuildContext, Timer>{};
 
 void cancelDeferredReplyFocus(BuildContext context) {
+  if (identical(_queuedContext, context)) {
+    _queuedCheck = null;
+    _queuedContext = null;
+  }
   _deferredReplyFocus.remove(context)?.cancel();
   _pendingReplyFocus.remove(context);
 }
@@ -244,13 +269,15 @@ void a11yEnsureVisible(
     }
   }
 
-  final request = Object();
-  _pendingReplyFocus[context] = request;
+  final request = _edgeReading ? null : Object();
+  if (request != null) _pendingReplyFocus[context] = request;
   _afterFocus(() {
     // Focus may have moved while this frame was waiting to run. An old
     // request must not scroll the newly focused comment out of view.
-    if (_pendingReplyFocus[context] != request) return;
-    _pendingReplyFocus.remove(context);
+    if (request != null) {
+      if (_pendingReplyFocus[context] != request) return;
+      _pendingReplyFocus.remove(context);
+    }
     if (!context.mounted || (_edgeReading && generation != _focusGeneration))
       return;
 
@@ -350,5 +377,5 @@ void a11yEnsureVisible(
       alignment: nearBottom ? 0.68 : 0.32,
       duration: immediate ? Duration.zero : const Duration(milliseconds: 180),
     );
-  });
+  }, owner: context);
 }
