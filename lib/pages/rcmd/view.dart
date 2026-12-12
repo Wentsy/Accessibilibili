@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
@@ -50,7 +51,7 @@ class _RcmdPageState extends State<RcmdPage>
           // real lazy-list semantics so the reading chain reaches its page-turn
           // boundary before VoiceOver falls through to the bottom tab bar.
           cacheExtent: MediaQuery.accessibleNavigationOf(context)
-              ? MediaQuery.sizeOf(context).height * 8
+              ? voiceOverCacheExtent(context)
               : 3000,
           slivers: [
             SliverPadding(

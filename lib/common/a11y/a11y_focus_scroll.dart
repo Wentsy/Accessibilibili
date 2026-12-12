@@ -8,6 +8,12 @@ bool _edgeReading = false;
 int _focusGeneration = 0;
 final _lastCenter = Expando<double>();
 
+// Flutter lays out this much content on EACH side. On iOS 27 the edge
+// reader advances before the last visible row, so we can keep two screens
+// ready for paging without retaining eight screens of offscreen rows.
+double voiceOverCacheExtent(BuildContext context) =>
+    MediaQuery.sizeOf(context).height * (_edgeReading ? 2.0 : 8.0);
+
 void setVoiceOverEdgeReading(bool enabled) {
   if (_edgeReading == enabled) return;
   _queuedCheck = null;

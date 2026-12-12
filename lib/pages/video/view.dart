@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:io' show Platform;
 import 'dart:math';
@@ -1796,7 +1797,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   // Give VoiceOver adjacent grid rows before it reaches the viewport edge.
   double? get _relatedReadingCacheExtent =>
       Platform.isIOS && MediaQuery.accessibleNavigationOf(context)
-          ? MediaQuery.sizeOf(context).height * 8
+          ? voiceOverCacheExtent(context)
           : null;
 
   String? _refreshingIntroFor;

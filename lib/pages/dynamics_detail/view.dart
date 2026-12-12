@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:async';
 import 'dart:math';
@@ -361,7 +362,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
       final list = CustomScrollView(
         primary: reading ? false : true,
         controller: reading ? scroll : null,
-        cacheExtent: reading ? MediaQuery.sizeOf(context).height * 8 : null,
+        cacheExtent: reading ? voiceOverCacheExtent(context) : null,
         key: const PageStorageKey(DynType.reply),
         physics: ReloadScrollPhysics(
           controller: controller,

@@ -56,7 +56,10 @@ void main() {
     );
     await tester.pumpWidget(
       MediaQuery(
-        data: const MediaQueryData(accessibleNavigation: true),
+        data: const MediaQueryData(
+          size: Size(400, 400),
+          accessibleNavigation: true,
+        ),
         child: Directionality(
           textDirection: TextDirection.ltr,
           child: Center(
@@ -65,23 +68,27 @@ void main() {
               height: 400,
               child: ScrollConfiguration(
                 behavior: _Paging(),
-                child: grid
-                    ? GridView.builder(
-                        controller: controller,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 2,
-                              mainAxisExtent: 100,
-                            ),
-                        itemCount: 70,
-                        itemBuilder: row,
-                      )
-                    : ListView.builder(
-                        controller: controller,
-                        reverse: reverse,
-                        itemCount: 35,
-                        itemBuilder: row,
-                      ),
+                child: Builder(
+                  builder: (context) => grid
+                      ? GridView.builder(
+                          controller: controller,
+                          cacheExtent: voiceOverCacheExtent(context),
+                          gridDelegate:
+                              const SliverGridDelegateWithFixedCrossAxisCount(
+                                crossAxisCount: 2,
+                                mainAxisExtent: 100,
+                              ),
+                          itemCount: 70,
+                          itemBuilder: row,
+                        )
+                      : ListView.builder(
+                          controller: controller,
+                          cacheExtent: voiceOverCacheExtent(context),
+                          reverse: reverse,
+                          itemCount: 100,
+                          itemBuilder: row,
+                        ),
+                ),
               ),
             ),
           ),
@@ -133,6 +140,25 @@ void main() {
       },
     );
   }
+  testWidgets('retain two screens on either side only with edge reading', (
+    tester,
+  ) async {
+    await show(tester);
+    controller.jumpTo(4050);
+    await tester.pumpAndSettle();
+    int rows() => find
+        .byWidgetPredicate(
+          (w) => w is Semantics && w.key is ValueKey<int>,
+          skipOffstage: false,
+        )
+        .evaluate()
+        .length;
+    expect(rows(), 21);
+    setVoiceOverEdgeReading(false);
+    await show(tester);
+    expect(rows(), 69);
+  });
+
   testWidgets('middle row focus does not request a rendering frame', (
     tester,
   ) async {
@@ -191,7 +217,9 @@ void main() {
     await tester.pumpAndSettle();
     expect(controller.offset, 0);
   });
-  testWidgets('latest swipe survives cancellation of a different row', (tester) async {
+  testWidgets('latest swipe survives cancellation of a different row', (
+    tester,
+  ) async {
     await show(tester);
     tester.binding.scheduleFrame();
     focus(tester, 1);

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:flutter/semantics.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
 import 'package:PiliPlus/common/widgets/scaffold/mini_scaffold.dart';
@@ -115,7 +116,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
               // its load-more sentinel before VoiceOver exhausts the first
               // screenful of cached nodes. Normal scrolling is unchanged.
               cacheExtent: MediaQuery.accessibleNavigationOf(context)
-                  ? MediaQuery.sizeOf(context).height * 8
+                  ? voiceOverCacheExtent(context)
                   : null,
               physics: const AlwaysScrollableScrollPhysics(),
               key: const PageStorageKey(_VideoReplyPanelState),

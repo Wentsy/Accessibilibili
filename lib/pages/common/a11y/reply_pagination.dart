@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 import 'package:PiliPlus/pages/common/reply_controller.dart';
@@ -130,7 +131,7 @@ class ReplyScrollView extends StatelessWidget {
       allowRefresh: true,
       child: CustomScrollView(
         controller: accessible ? replyController.scrollController : null,
-        cacheExtent: accessible ? MediaQuery.sizeOf(context).height * 8 : null,
+        cacheExtent: accessible ? voiceOverCacheExtent(context) : null,
         physics: physics,
         slivers: slivers,
       ),
