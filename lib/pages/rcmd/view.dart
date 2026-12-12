@@ -10,6 +10,7 @@ import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/video_card/video_card_v.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/pages/rcmd/controller.dart';
+import 'package:PiliPlus/models/home/rcmd/result.dart';
 import 'package:PiliPlus/utils/grid.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:get/get.dart';
@@ -128,38 +129,38 @@ class _RcmdPageState extends State<RcmdPage>
                         ),
                       );
                     }
-                    final actualIndex = index > controller.lastRefreshAt!
-                        ? index - 1
-                        : index;
-                    final item = response[actualIndex];
-                    return VideoCardV(
-                      key: ValueKey(item.bvid ?? item.aid),
-                      videoItem: item,
-                      a11yReadingIdentifier:
-                          'a11y-read-reply|home-rcmd|${item.bvid ?? item.aid ?? actualIndex}',
-                      onRemove: () {
-                        if (controller.lastRefreshAt != null &&
-                            actualIndex < controller.lastRefreshAt!) {
-                          controller.lastRefreshAt =
-                              controller.lastRefreshAt! - 1;
-                        }
-                        controller.loadingState
-                          ..value.data!.removeAt(actualIndex)
-                          ..refresh();
-                      },
-                    );
-                  } else {
-                    final item = response[index];
-                    return VideoCardV(
-                      key: ValueKey(item.bvid ?? item.aid ?? index),
-                      videoItem: item,
-                      a11yReadingIdentifier:
-                          'a11y-read-reply|home-rcmd|${item.bvid ?? item.aid ?? index}',
-                      onRemove: () => controller.loadingState
-                        ..value.data!.removeAt(index)
-                        ..refresh(),
-                    );
                   }
+                  final marker = controller.lastRefreshAt;
+                  final actualIndex = marker != null && index > marker ? index - 1 : index;
+                  final item = response[actualIndex];
+                  final key = ValueKey(item.bvid ?? item.aid ?? actualIndex);
+                  Widget card(Key? cardKey) => VideoCardV(
+                    key: cardKey,
+                    videoItem: item,
+                    a11yReadingIdentifier:
+                        'a11y-read-reply|home-rcmd|${item.bvid ?? item.aid ?? actualIndex}',
+                    onRemove: () {
+                      final at = controller.lastRefreshAt;
+                      if (at != null && actualIndex < at) {
+                        controller.lastRefreshAt = at - 1;
+                      }
+                      controller.loadingState
+                        ..value.data!.removeAt(actualIndex)
+                        ..refresh();
+                    },
+                  );
+                  final date = item is RcmdVideoItemAppModel
+                      ? controller.dateForCard(item)
+                      : null;
+                  if (date == null) return card(key);
+                  return ValueListenableBuilder<int?>(
+                    key: key,
+                    valueListenable: date,
+                    builder: (_, value, _) {
+                      if (value != null) item.pubdate = value;
+                      return card(null);
+                    },
+                  );
                 },
                 itemCount: controller.lastRefreshAt != null
                     ? response.length + 1

@@ -190,6 +190,25 @@ void _revealNeighbor(
   if ((target - position.pixels).abs() >= 0.5) position.jumpTo(target);
 }
 
+// Read All can reach the last loaded row before the next page has layout,
+// or hand us a row during native scrolling. Keep only that unresolved focus.
+// A later scroll-end or extent change must never replay an earlier row.
+final _replyWait = Expando<({WeakReference<BuildContext> row, int generation})>();
+
+void resumeReplyReading(ScrollPosition position) {
+  final pending = _replyWait[position];
+  if (pending == null || position.isScrollingNotifier.value) return;
+  _replyWait[position] = null;
+  final row = pending.row.target;
+  if (!_edgeReading || row == null || !row.mounted ||
+      pending.generation != _focusGeneration ||
+      ModalRoute.of(row)?.isCurrent == false ||
+      Scrollable.maybeOf(row)?.position != position) return;
+  a11yEnsureVisible(row, readingReply: true, forwardRecovery: true,
+      recoverAfterSuppression: true, nearestScrollableOnly: true,
+      scrollOnlyWhenOutside: true);
+}
+
 int _a11yFocusScrollSuppressedUntilMs = 0;
 final _pendingReplyFocus = <BuildContext, Object>{};
 final _deferredReplyFocus = <BuildContext, Timer>{};
@@ -225,6 +244,7 @@ void suppressA11yFocusScroll([
 void a11yEnsureVisible(
   BuildContext context, {
   bool immediate = true,
+  bool readingReply = false,
   bool recoverAfterSuppression = false,
   bool forwardRecovery = false,
   bool nearestScrollableOnly = false,
@@ -232,8 +252,12 @@ void a11yEnsureVisible(
 }) {
   if (!MediaQuery.accessibleNavigationOf(context)) return;
   final generation = ++_focusGeneration;
-  if (DateTime.now().millisecondsSinceEpoch <
-      _a11yFocusScrollSuppressedUntilMs) {
+  final suppressed = DateTime.now().millisecondsSinceEpoch <
+      _a11yFocusScrollSuppressedUntilMs;
+  // During an append, protect against restoration to an old row above us,
+  // but keep following the current reply toward the next page.
+  final followReply = readingReply && _edgeReading;
+  if (suppressed && !followReply) {
     if (recoverAfterSuppression) {
       cancelDeferredReplyFocus(context);
       final delay =
@@ -248,6 +272,7 @@ void a11yEnsureVisible(
             a11yEnsureVisible(
               context,
               immediate: immediate,
+              readingReply: readingReply,
               recoverAfterSuppression: true,
               forwardRecovery: true,
               nearestScrollableOnly: nearestScrollableOnly,
@@ -311,14 +336,26 @@ void a11yEnsureVisible(
     );
     final viewportRect = viewportRenderObject.paintBounds;
     // A restored old/top node must never be replayed as a backwards jump.
-    if (forwardRecovery && itemRect.top < viewportRect.top) return;
+    final forwardOnly = forwardRecovery || (followReply && suppressed);
+    if (forwardOnly && itemRect.top < viewportRect.top &&
+        (!followReply || itemRect.bottom <= viewportRect.bottom)) return;
 
-    if (_edgeReading && scrollable.position.axis == Axis.vertical) {
-      _revealNeighbor(
-        scrollable.position,
-        itemRect.translate(0, -viewportRect.top),
-        forwardOnly: forwardRecovery,
-      );
+    final position = scrollable.position;
+    if (_edgeReading && position.axis == Axis.vertical) {
+      final rect = itemRect.translate(0, -viewportRect.top);
+      if (followReply && position.isScrollingNotifier.value) {
+        _replyWait[position] = (row: WeakReference(context), generation: generation);
+        return;
+      }
+      _revealNeighbor(position, rect, forwardOnly: forwardOnly);
+      if (followReply && position.hasContentDimensions &&
+          position.extentAfter < 0.5 &&
+          rect.bottom >= position.viewportDimension * 0.82) {
+        // A clamped jump did not necessarily expose a following comment.
+        // Re-evaluate this row once there is real content below it.
+        _lastCenter[position] = null;
+        _replyWait[position] = (row: WeakReference(context), generation: generation);
+      }
       return;
     }
 

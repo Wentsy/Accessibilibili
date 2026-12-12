@@ -1,4 +1,6 @@
-import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
+import 'dart:async' show scheduleMicrotask;
+import 'package:PiliPlus/common/a11y/reply_batch_cache.dart';
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show resumeReplyReading, voiceOverCacheExtent;
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 import 'package:PiliPlus/pages/common/reply_controller.dart';
@@ -27,8 +29,23 @@ class ReplyPagedScroll extends StatelessWidget {
           onScrollForwardAtEnd: controller.onA11yReplyLoadMore,
           child: NotificationListener<ScrollNotification>(
             onNotification: (notification) {
-              if (notification.depth == 0 &&
-                  notification.metrics.extentAfter < notification.metrics.viewportDimension * 2) {
+              if (notification.depth != 0 || notification.metrics.axis != Axis.vertical) {
+                return false;
+              }
+              if (notification is ScrollEndNotification) {
+                final scroll = scrollController ?? controller.scrollController;
+                // Flutter sends ScrollEnd before it marks the position idle.
+                scheduleMicrotask(() {
+                  if (context.mounted && !controller.isClosed && scroll.positions.length == 1) {
+                    resumeReplyReading(scroll.position);
+                  }
+                });
+              }
+              // Read All need not send a focus event for every row. Start a
+              // silent page fetch with more than the two cached screens left.
+              if (notification is ScrollUpdateNotification &&
+                  (notification.scrollDelta ?? 0) > 0 &&
+                  notification.metrics.extentAfter < notification.metrics.viewportDimension * 5) {
                 WidgetsBinding.instance.addPostFrameCallback((_) {
                   if (context.mounted && !controller.isClosed &&
                       ModalRoute.of(context)?.isCurrent != false) {
@@ -167,12 +184,20 @@ class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
   // The final item is the pagination footer. Seal each loaded batch before
   // appending its successor so the active batch retains its semantic children.
   final _batchStarts = <int>[0];
+  final _cache = ReplyBatchCache();
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _cache.clear();
+  }
 
   @override
   void didUpdateWidget(ReplyReadingSliver oldWidget) {
     super.didUpdateWidget(oldWidget);
     final oldRows = oldWidget.itemCount - 1;
     if (widget.controller != oldWidget.controller || widget.itemCount < oldWidget.itemCount) {
+      _cache.clear();
       _batchStarts
         ..clear()
         ..add(0);
@@ -196,27 +221,30 @@ class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
           ModalRoute.of(context)?.isCurrent != false && useIosReplyReading(context));
     });
     final footer = widget.itemCount - 1;
-    final boundaries = [..._batchStarts, footer];
     return SliverMainAxisGroup(
       slivers: [
-        for (var batch = 0; batch < boundaries.length - 1; batch++)
-          SliverToBoxAdapter(
-            key: ValueKey(boundaries[batch]),
+        ..._cache.build(
+          replies: widget.controller.loadingState.value.dataOrNull,
+          rows: footer,
+          starts: _batchStarts,
+          buildBatch: (start, end) => SliverToBoxAdapter(
+            key: ValueKey(start),
             child: Semantics(
               container: true,
               explicitChildNodes: true,
               // Root comment and sort controls occupy positions 0 and 1.
-              sortKey: OrdinalSortKey(boundaries[batch] + 2.0),
+              sortKey: OrdinalSortKey(start + 2.0),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  for (var index = boundaries[batch]; index < boundaries[batch + 1]; index++)
+                  for (var index = start; index < end; index++)
                     widget.itemBuilder(context, index),
                 ],
               ),
             ),
           ),
+        ),
         SliverToBoxAdapter(
           key: const ValueKey('reading-footer'),
           child: widget.itemBuilder(context, footer),

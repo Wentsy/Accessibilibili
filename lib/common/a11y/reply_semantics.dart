@@ -137,6 +137,7 @@ class ReplyA11ySemantics extends StatelessWidget {
           a11yEnsureVisible(
             context,
             immediate: true,
+            readingReply: nativeReading,
             recoverAfterSuppression: true,
             nearestScrollableOnly: nativeReading,
             scrollOnlyWhenOutside: nativeReading,

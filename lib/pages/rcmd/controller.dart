@@ -1,6 +1,6 @@
 import 'dart:async';
+import 'dart:collection';
 
-import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/home/rcmd/result.dart';
@@ -8,14 +8,77 @@ import 'package:PiliPlus/pages/common/common_list_controller.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:flutter/widgets.dart';
 
+class _CardDate extends ValueNotifier<int?> {
+  _CardDate() : super(null);
+  bool get inUse => hasListeners;
+}
+
 class RcmdController extends CommonListController {
   late bool enableSaveLastData = Pref.enableSaveLastData;
   final bool appRcmd = Pref.appRcmd;
 
-  static final Map<String, int> _appPubdateCache = <String, int>{};
-  static final Set<String> _appPubdateAttempted = <String>{};
-  bool _isHydratingAppPubdates = false;
-  bool _hydrateAgain = false;
+  // Only mounted recommendation cards subscribe. A small cache survives
+  // scrolling back without keeping the video's full detail response alive.
+  final _dates = LinkedHashMap<String, _CardDate>();
+  final _pendingDates = Queue<String>();
+  bool _loadingDates = false;
+
+  ValueNotifier<int?>? dateForCard(RcmdVideoItemAppModel item) {
+    final id = item.bvid;
+    if (!appRcmd ||
+        !_accessibilityNavigationEnabled ||
+        id == null ||
+        id.isEmpty)
+      return null;
+    final existing = _dates[id];
+    if (existing != null) return existing;
+    if ((item.pubdate ?? 0) > 0) return null;
+    final date = _CardDate();
+    _dates[id] = date;
+    _pendingDates.add(id);
+    if (!_loadingDates) unawaited(_loadDates());
+    return date;
+  }
+
+  Future<void> _loadDates() async {
+    _loadingDates = true;
+    try {
+      // Let the initial frame and its accessibility tree reach iOS first.
+      await WidgetsBinding.instance.endOfFrame;
+      while (!isClosed && _pendingDates.isNotEmpty) {
+        final id = _pendingDates.removeFirst();
+        final date = _dates[id];
+        if (date == null) continue;
+        if (!date.inUse) {
+          _dates.remove(id);
+          continue;
+        }
+        try {
+          final res = await VideoHttp.videoIntro(bvid: id);
+          if (isClosed) return;
+          if (res case Success(:final response)) {
+            final value = response.pubdate;
+            if (value != null && value > 0) date.value = value;
+          }
+        } catch (_) {
+          // Optional metadata must never block navigation or playback.
+        }
+        if (_dates.length > 100) {
+          final stale = _dates.keys
+              .where(
+                (key) => !_dates[key]!.inUse && !_pendingDates.contains(key),
+              )
+              .toList();
+          for (final key in stale.take(_dates.length - 100)) {
+            _dates.remove(key);
+          }
+        }
+        if (_pendingDates.isNotEmpty) await WidgetsBinding.instance.endOfFrame;
+      }
+    } finally {
+      _loadingDates = false;
+    }
+  }
 
   int? lastRefreshAt;
   late bool savedRcmdTip = Pref.savedRcmdTip;
@@ -34,103 +97,6 @@ class RcmdController extends CommonListController {
     super.onInit();
     page = 0;
     queryData();
-  }
-
-  @override
-  Future<void> queryData([bool isRefresh = true]) async {
-    await super.queryData(isRefresh);
-    if (appRcmd && _accessibilityNavigationEnabled) {
-      unawaited(_hydrateAppPubdates());
-    }
-  }
-
-  Future<void> _hydrateAppPubdates() async {
-    if (_isHydratingAppPubdates) {
-      _hydrateAgain = true;
-      return;
-    }
-
-    List<RcmdVideoItemAppModel> items;
-    if (loadingState.value case Success(:final response)) {
-      if (response == null || response.isEmpty) return;
-      items = response.whereType<RcmdVideoItemAppModel>().toList();
-    } else {
-      return;
-    }
-
-    bool changed = false;
-    const maxHydratePerPass = 20;
-    final pending = <RcmdVideoItemAppModel>[];
-    for (final item in items) {
-      final bvid = item.bvid;
-      if (bvid == null || bvid.isEmpty || (item.pubdate ?? 0) > 0) continue;
-
-      final cached = _appPubdateCache[bvid];
-      if (cached != null) {
-        item.pubdate = cached;
-        changed = true;
-      } else if (pending.length < maxHydratePerPass &&
-          _appPubdateAttempted.add(bvid)) {
-        pending.add(item);
-      }
-    }
-
-    if (pending.isEmpty) {
-      if (changed) {
-        suppressA11yFocusScroll();
-        loadingState.refresh();
-      }
-      return;
-    }
-
-    _isHydratingAppPubdates = true;
-    try {
-      // The app recommendation feed does not expose pubdate. Hydrate a bounded
-      // number of cards in small background batches so first render stays fast
-      // and saved recommendation history cannot create a request storm.
-      const batchSize = 3;
-      for (var start = 0; start < pending.length; start += batchSize) {
-        final end = start + batchSize < pending.length
-            ? start + batchSize
-            : pending.length;
-        final batch = pending.sublist(start, end);
-        final results = await Future.wait(
-          batch.map((item) async {
-            final bvid = item.bvid!;
-            try {
-              final res = await VideoHttp.videoIntro(bvid: bvid);
-              if (res case Success(:final response)) {
-                final pubdate = response.pubdate;
-                if (pubdate != null && pubdate > 0) {
-                  _appPubdateCache[bvid] = pubdate;
-                  item.pubdate = pubdate;
-                  return true;
-                }
-              }
-            } catch (_) {
-              // Publish time is optional metadata; recommendation loading must
-              // stay usable even if a detail request fails.
-            }
-            return false;
-          }),
-        );
-        if (results.any((value) => value)) changed = true;
-      }
-    } finally {
-      _isHydratingAppPubdates = false;
-    }
-
-    if (changed) {
-      // Keep the current semantic/list identity stable while making the newly
-      // hydrated time available to already-built cards.
-      suppressA11yFocusScroll();
-      loadingState.refresh();
-    }
-
-    if (_hydrateAgain) {
-      _hydrateAgain = false;
-      unawaited(_hydrateAppPubdates());
-    }
   }
 
   @override

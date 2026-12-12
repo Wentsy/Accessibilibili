@@ -35,6 +35,8 @@ void main() {
   Future<void> show(
     WidgetTester tester, {
     bool explicit = true,
+    bool readingReply = false,
+    int rowCount = 100,
     bool tall = false,
     bool grid = false,
     bool reverse = false,
@@ -47,6 +49,8 @@ void main() {
         onDidGainAccessibilityFocus: explicit
             ? () => a11yEnsureVisible(
                 context,
+                readingReply: readingReply,
+                recoverAfterSuppression: readingReply,
                 nearestScrollableOnly: true,
                 scrollOnlyWhenOutside: true,
               )
@@ -85,7 +89,7 @@ void main() {
                           controller: controller,
                           cacheExtent: voiceOverCacheExtent(context),
                           reverse: reverse,
-                          itemCount: 100,
+                          itemCount: rowCount,
                           itemBuilder: row,
                         ),
                 ),
@@ -158,6 +162,52 @@ void main() {
     await show(tester);
     expect(rows(), 69);
   });
+
+  testWidgets(
+    'Read All keeps advancing during page append but never restores an old row',
+    (tester) async {
+      await show(tester, readingReply: true);
+      suppressA11yFocusScroll(const Duration(seconds: 10));
+      focus(tester, 3);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 184);
+      focus(tester, 0);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 184);
+    },
+  );
+
+  for (final lost in [false, true]) {
+    testWidgets(
+      'last reply resumes only if still focused after append, lost=$lost',
+      (tester) async {
+        await show(tester, readingReply: true, rowCount: 4);
+        focus(tester, 3);
+        await tester.pumpAndSettle();
+        expect(controller.offset, 0);
+        if (lost) focus(tester, 3, lose: true);
+        await show(tester, readingReply: true, rowCount: 12);
+        resumeReplyReading(controller.position);
+        await tester.pumpAndSettle();
+        expect(controller.offset, lost ? 0 : 184);
+      },
+    );
+  }
+
+  testWidgets(
+    'focus received during a native scroll gets a second chance at rest',
+    (tester) async {
+      await show(tester, readingReply: true);
+      controller.position.isScrollingNotifier.value = true;
+      focus(tester, 3);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 0);
+      controller.position.isScrollingNotifier.value = false;
+      resumeReplyReading(controller.position);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 184);
+    },
+  );
 
   testWidgets('middle row focus does not request a rendering frame', (
     tester,

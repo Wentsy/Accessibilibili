@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show resumeReplyReading;
 import 'package:PiliPlus/common/a11y/reduced_motion.dart';
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:flutter/material.dart';
@@ -89,6 +90,10 @@ class VoiceOverPagedScroll extends StatelessWidget {
           onNotification: (notification) {
             if (notification.depth == 0) {
               metricsContext.findRenderObject()?.markNeedsSemanticsUpdate();
+              final scroll = controller!;
+              if (nativeFeedScroll && scroll.positions.length == 1) {
+                resumeReplyReading(scroll.position);
+              }
             }
             return false;
           },
