@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart';
 import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:flutter/services.dart';
 
@@ -9,14 +10,22 @@ const MethodChannel _accessibilityChannel = MethodChannel(
 
 int _lastPageScrolledNotificationMs = 0;
 
-void initIosAccessibilityActions() {
+Future<void> initIosAccessibilityActions() async {
   if (!Platform.isIOS) return;
 
   _accessibilityChannel.setMethodCallHandler((call) async {
-    if (call.method == 'magicTap') {
+    if (call.method == 'readingFocus' && call.arguments is int) {
+      voiceOverNativeFocus(call.arguments as int);
+    } else if (call.method == 'magicTap') {
       await PlPlayerController.instance?.togglePlaybackAccessible();
     }
   });
+  try {
+    final enabled = await _accessibilityChannel.invokeMethod<bool>('enableEdgeReading');
+    setVoiceOverEdgeReading(enabled == true);
+  } catch (_) {
+    // Keep the existing focus behavior if the native bridge is unavailable.
+  }
 }
 
 /// Tells iOS that a VoiceOver page-scroll gesture has completed.

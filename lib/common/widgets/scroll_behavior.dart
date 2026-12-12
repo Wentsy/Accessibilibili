@@ -1,5 +1,6 @@
 import 'dart:io' show Platform;
 
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart';
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
 import 'package:material_ui/material_ui.dart';
@@ -154,6 +155,7 @@ class _VoiceOverGlobalScrollBridge extends StatelessWidget {
     }
 
     return Semantics(
+      tagForChildren: voiceOverViewportTag(context),
       identifier: 'a11y-refresh-scroll|list',
       container: true,
       explicitChildNodes: true,

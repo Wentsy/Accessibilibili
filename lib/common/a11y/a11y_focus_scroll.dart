@@ -1,5 +1,144 @@
 import 'dart:async';
+
+import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
+
+bool _edgeReading = false;
+int _focusGeneration = 0;
+final _lastCenter = Expando<double>();
+
+void setVoiceOverEdgeReading(bool enabled) {
+  if (_edgeReading == enabled) return;
+  _edgeReading = enabled;
+  _focusGeneration++;
+  if (enabled) {
+    SemanticsBinding.instance.addSemanticsActionListener(_onFocus);
+  } else {
+    SemanticsBinding.instance.removeSemanticsActionListener(_onFocus);
+  }
+}
+
+// The tag stays inside Flutter. It does not change the native identifier,
+// introduce another accessibility element or claim a scroll action.
+class _ReadingViewport extends SemanticsTag {
+  _ReadingViewport(this.context) : super('VoiceOver reading viewport');
+  final BuildContext context;
+}
+
+SemanticsTag? voiceOverViewportTag(BuildContext context) =>
+    _edgeReading ? _ReadingViewport(context) : null;
+
+// A row with a custom handler may already call a11yEnsureVisible. Its
+// synchronous request supersedes the fallback before the frame runs.
+void voiceOverNativeFocus(int id) {
+  if (!_edgeReading) return;
+  final view = WidgetsBinding.instance.platformDispatcher.implicitView;
+  if (view == null) return;
+  for (final renderView in WidgetsBinding.instance.renderViews) {
+    if (renderView.flutterView.viewId != view.viewId) continue;
+    final node = renderView.owner?.semanticsOwner?.getSemanticsNode(id);
+    if (node == null ||
+        node.getSemanticsData().hasAction(
+          SemanticsAction.didGainAccessibilityFocus,
+        ))
+      return;
+    _onFocus(
+      SemanticsActionEvent(
+        type: SemanticsAction.didGainAccessibilityFocus,
+        viewId: view.viewId,
+        nodeId: id,
+      ),
+    );
+    return;
+  }
+}
+
+void _onFocus(SemanticsActionEvent event) {
+  if (event.type == SemanticsAction.didLoseAccessibilityFocus) {
+    if (event.nodeId == _focusedNode) _focusGeneration++;
+    return;
+  }
+  if (event.type != SemanticsAction.didGainAccessibilityFocus) return;
+  _focusedNode = event.nodeId;
+  final generation = ++_focusGeneration;
+  final binding = WidgetsBinding.instance;
+  binding.addPostFrameCallback((_) {
+    if (generation != _focusGeneration ||
+        DateTime.now().millisecondsSinceEpoch <
+            _a11yFocusScrollSuppressedUntilMs)
+      return;
+    for (final view in binding.renderViews) {
+      if (view.flutterView.viewId != event.viewId) continue;
+      final node = view.owner?.semanticsOwner?.getSemanticsNode(event.nodeId);
+      if (node == null || !node.attached) return;
+      var rect = node.rect;
+      for (
+        SemanticsNode? current = node;
+        current != null;
+        current = current.parent
+      ) {
+        final transform = current.transform;
+        if (transform != null)
+          rect = MatrixUtils.transformRect(transform, rect);
+        final tag = current.tags?.whereType<_ReadingViewport>().firstOrNull;
+        if (tag == null) continue;
+        final context = tag.context;
+        if (!context.mounted ||
+            ModalRoute.of(context)?.isCurrent == false ||
+            !MediaQuery.accessibleNavigationOf(context))
+          return;
+        final state = context.findAncestorStateOfType<ScrollableState>();
+        if (state != null) _revealNeighbor(state.position, rect);
+        return;
+      }
+    }
+  });
+  binding.ensureVisualUpdate();
+}
+
+int? _focusedNode;
+
+// Keep the adjacent row exposed before VoiceOver runs out of visible nodes.
+// Compare content coordinates so our own jump does not reverse the direction.
+void _revealNeighbor(
+  ScrollPosition position,
+  Rect rect, {
+  bool forwardOnly = false,
+}) {
+  if (!position.hasContentDimensions ||
+      !position.hasPixels ||
+      !position.hasViewportDimension ||
+      position.axis != Axis.vertical ||
+      position.isScrollingNotifier.value ||
+      position.outOfRange ||
+      !rect.isFinite ||
+      rect.isEmpty)
+    return;
+  final height = position.viewportDimension;
+  if (height <= 0) return;
+  final sign = position.axisDirection == AxisDirection.up ? -1.0 : 1.0;
+  final center = rect.center.dy + sign * position.pixels;
+  final previous = _lastCenter[position];
+  _lastCenter[position] = center;
+  final movement = previous == null
+      ? rect.center.dy - height / 2
+      : center - previous;
+  if (previous != null &&
+      movement.abs() < 0.5 &&
+      rect.bottom > 0 &&
+      rect.top < height)
+    return;
+  final down = rect.top >= height || (rect.bottom > 0 && movement >= 0);
+  final gap = down ? height - rect.bottom : rect.top;
+  if (gap > height * 0.18) return;
+  // Reveal the trailing edge even if a single comment exceeds the viewport.
+  final delta = (height * 0.32 - gap) * (down ? sign : -sign);
+  if (forwardOnly && delta < 0) return;
+  final target = (position.pixels + delta)
+      .clamp(position.minScrollExtent, position.maxScrollExtent)
+      .toDouble();
+  if ((target - position.pixels).abs() >= 0.5) position.jumpTo(target);
+}
 
 int _a11yFocusScrollSuppressedUntilMs = 0;
 final _pendingReplyFocus = <BuildContext, Object>{};
@@ -29,7 +168,8 @@ void suppressA11yFocusScroll([
 /// automatically scrolling that node into the visible viewport. When that
 /// happens, swipe navigation and touch exploration describe different content.
 /// Call this from Semantics.onDidGainAccessibilityFocus for list items.
-void a11yEnsureVisible(BuildContext context, {
+void a11yEnsureVisible(
+  BuildContext context, {
   bool immediate = true,
   bool recoverAfterSuppression = false,
   bool forwardRecovery = false,
@@ -37,20 +177,31 @@ void a11yEnsureVisible(BuildContext context, {
   bool scrollOnlyWhenOutside = false,
 }) {
   if (!MediaQuery.accessibleNavigationOf(context)) return;
-  if (DateTime.now().millisecondsSinceEpoch < _a11yFocusScrollSuppressedUntilMs) {
+  final generation = ++_focusGeneration;
+  if (DateTime.now().millisecondsSinceEpoch <
+      _a11yFocusScrollSuppressedUntilMs) {
     if (recoverAfterSuppression) {
       cancelDeferredReplyFocus(context);
-      final delay = _a11yFocusScrollSuppressedUntilMs -
+      final delay =
+          _a11yFocusScrollSuppressedUntilMs -
           DateTime.now().millisecondsSinceEpoch;
-      _deferredReplyFocus[context] = Timer(Duration(milliseconds: delay > 0 ? delay : 1), () {
-        _deferredReplyFocus.remove(context);
-        if (context.mounted) {
-          a11yEnsureVisible(context, immediate: immediate,
-            recoverAfterSuppression: true, forwardRecovery: true,
-            nearestScrollableOnly: nearestScrollableOnly,
-            scrollOnlyWhenOutside: scrollOnlyWhenOutside);
-        }
-      });
+      _deferredReplyFocus[context] = Timer(
+        Duration(milliseconds: delay > 0 ? delay : 1),
+        () {
+          _deferredReplyFocus.remove(context);
+          if (context.mounted &&
+              (!_edgeReading || generation == _focusGeneration)) {
+            a11yEnsureVisible(
+              context,
+              immediate: immediate,
+              recoverAfterSuppression: true,
+              forwardRecovery: true,
+              nearestScrollableOnly: nearestScrollableOnly,
+              scrollOnlyWhenOutside: scrollOnlyWhenOutside,
+            );
+          }
+        },
+      );
     }
     return;
   }
@@ -77,7 +228,8 @@ void a11yEnsureVisible(BuildContext context, {
     // request must not scroll the newly focused comment out of view.
     if (_pendingReplyFocus[context] != request) return;
     _pendingReplyFocus.remove(context);
-    if (!context.mounted) return;
+    if (!context.mounted || (_edgeReading && generation != _focusGeneration))
+      return;
 
     final renderObject = context.findRenderObject();
     final scrollable = Scrollable.maybeOf(context);
@@ -104,6 +256,15 @@ void a11yEnsureVisible(BuildContext context, {
     final viewportRect = viewportRenderObject.paintBounds;
     // A restored old/top node must never be replayed as a backwards jump.
     if (forwardRecovery && itemRect.top < viewportRect.top) return;
+
+    if (_edgeReading && scrollable.position.axis == Axis.vertical) {
+      _revealNeighbor(
+        scrollable.position,
+        itemRect.translate(0, -viewportRect.top),
+        forwardOnly: forwardRecovery,
+      );
+      return;
+    }
 
     Future<void> ensureVisible({
       required double alignment,

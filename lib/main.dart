@@ -94,7 +94,7 @@ Future<void> _initAppPath() async {
 
 void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
-  initIosAccessibilityActions();
+  await initIosAccessibilityActions();
   MediaKit.ensureInitialized();
   await _initAppPath();
   try {

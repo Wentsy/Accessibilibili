@@ -690,8 +690,22 @@ private final class IOSTextLinkRotor {
     )
     accessibilityChannel = channel
 
-    channel.setMethodCallHandler { call, result in
+    channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
+      case "enableEdgeReading":
+        guard let self else { result(false); return }
+        if #available(iOS 27.0, *) {
+          NotificationCenter.default.removeObserver(
+            self, name: UIAccessibility.elementFocusedNotification, object: nil
+          )
+          NotificationCenter.default.addObserver(
+            self, selector: #selector(self.readingFocusChanged(_:)),
+            name: UIAccessibility.elementFocusedNotification, object: nil
+          )
+          result(true)
+        } else {
+          result(false)
+        }
       case "pageScrolled":
         if UIAccessibility.isVoiceOverRunning {
           // pageScrolled is the UIKit-native accessibility notification for a
@@ -708,6 +722,19 @@ private final class IOSTextLinkRotor {
         result(FlutterMethodNotImplemented)
       }
     }
+  }
+
+  // Flutter only dispatches didGainAccessibilityFocus for nodes with an
+  // explicit handler. Forward just the node ID for ordinary rows. Never
+  // change UIKit focus or send a page-scrolled notification here.
+  @objc private func readingFocusChanged(_ notification: Notification) {
+    guard UIAccessibility.isVoiceOverRunning,
+          let element = notification.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? NSObject,
+          let semantics = NSClassFromString("SemanticsObject"),
+          element.isKind(of: semantics),
+          element.responds(to: NSSelectorFromString("uid")),
+          let uid = element.value(forKey: "uid") as? NSNumber else { return }
+    accessibilityChannel?.invokeMethod("readingFocus", arguments: uid)
   }
 
   override func accessibilityPerformMagicTap() -> Bool {
