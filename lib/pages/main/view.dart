@@ -37,6 +37,7 @@ class _MainAppState extends PopScopeState<MainApp>
   late EdgeInsets _padding;
   late ColorScheme _colorScheme;
   int _navEpoch = 0;
+  bool _registeredVoiceOverNav = false;
   late final Worker _navWorker;
   Brightness? _brightness;
 
@@ -72,6 +73,17 @@ class _MainAppState extends PopScopeState<MainApp>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    // Register the destinations once after the first accessible layout,
+    // including when iOS reports VoiceOver only after the first frame.
+    if (Platform.isIOS && MediaQuery.accessibleNavigationOf(context) &&
+        !_registeredVoiceOverNav) {
+      _registeredVoiceOverNav = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !MediaQuery.accessibleNavigationOf(context) ||
+            ModalRoute.of(context)?.isCurrent == false) return;
+        _restoreNavigation();
+      });
+    }
     _padding = MediaQuery.viewPaddingOf(context);
     _colorScheme = ColorScheme.of(context);
     final brightness = _colorScheme.brightness;
@@ -97,9 +109,11 @@ class _MainAppState extends PopScopeState<MainApp>
       ..checkUnreadDynamic()
       ..checkDefaultSearch(true)
       ..checkUnread(_mainController.useBottomNav);
-    // 從影片等子頁面回來時，底部導航列可能停在「已隱藏」的狀態，
-    // VoiceOver 也會記住舊的元素。這裡把狀態歸零、方向重判，
-    // 再把導航列整棵重建一次，讓 VoiceOver 重新抓到它。
+    _restoreNavigation();
+    super.didPopNext();
+  }
+
+  void _restoreNavigation() {
     if (!_mainController.useSideBar) {
       _mainController.useBottomNav = MediaQuery.isPortraitOf(context);
     }
@@ -109,7 +123,6 @@ class _MainAppState extends PopScopeState<MainApp>
     if (mounted) {
       setState(() => _navEpoch++);
     }
-    super.didPopNext();
   }
 
   @override
@@ -371,7 +384,7 @@ class _MainAppState extends PopScopeState<MainApp>
             key: ValueKey(_navEpoch),
             child: Semantics(
               container: true,
-              explicitChildNodes: false,
+              explicitChildNodes: Platform.isIOS && MediaQuery.accessibleNavigationOf(context),
               child: bottomNav,
             ),
           ),
@@ -401,6 +414,7 @@ class _MainAppState extends PopScopeState<MainApp>
       child: MainLayout(
         sideBar: sideBar,
         bottomNav: bottomNav,
+        reserveBottomNav: Platform.isIOS && MediaQuery.accessibleNavigationOf(context),
         body: Padding(padding: padding, child: child),
       ),
     ));

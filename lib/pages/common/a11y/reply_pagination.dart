@@ -1,6 +1,7 @@
 import 'dart:async' show scheduleMicrotask;
 import 'package:PiliPlus/common/a11y/reply_batch_cache.dart';
-import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show resumeReplyReading, voiceOverCacheExtent;
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show resumeReplyReading, voiceOverCacheExtent, useContinuousReplyGroup;
+import 'package:PiliPlus/common/a11y/reply_reading_group.dart';
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 import 'package:PiliPlus/pages/common/reply_controller.dart';
@@ -221,30 +222,36 @@ class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
           ModalRoute.of(context)?.isCurrent != false && useIosReplyReading(context));
     });
     final footer = widget.itemCount - 1;
+    final continuous = useContinuousReplyGroup;
+    final batches = _cache.build(
+      replies: widget.controller.loadingState.value.dataOrNull,
+      rows: footer,
+      starts: _batchStarts,
+      buildBatch: (start, end) {
+        final rows = Column(
+          key: ValueKey(start),
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            for (var index = start; index < end; index++)
+              widget.itemBuilder(context, index),
+          ],
+        );
+        if (continuous) return rows;
+        return SliverToBoxAdapter(
+          key: ValueKey(start),
+          child: Semantics(
+            container: true,
+            explicitChildNodes: true,
+            sortKey: OrdinalSortKey(start + 2.0),
+            child: rows,
+          ),
+        );
+      },
+    );
     return SliverMainAxisGroup(
       slivers: [
-        ..._cache.build(
-          replies: widget.controller.loadingState.value.dataOrNull,
-          rows: footer,
-          starts: _batchStarts,
-          buildBatch: (start, end) => SliverToBoxAdapter(
-            key: ValueKey(start),
-            child: Semantics(
-              container: true,
-              explicitChildNodes: true,
-              // Root comment and sort controls occupy positions 0 and 1.
-              sortKey: OrdinalSortKey(start + 2.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var index = start; index < end; index++)
-                    widget.itemBuilder(context, index),
-                ],
-              ),
-            ),
-          ),
-        ),
+        if (continuous) ReplyReadingGroup(batches: batches) else ...batches,
         SliverToBoxAdapter(
           key: const ValueKey('reading-footer'),
           child: widget.itemBuilder(context, footer),

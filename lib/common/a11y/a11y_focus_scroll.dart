@@ -5,6 +5,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
 
 bool _edgeReading = false;
+bool get useContinuousReplyGroup => _edgeReading;
 int _focusGeneration = 0;
 final _lastCenter = Expando<double>();
 
@@ -152,6 +153,7 @@ void _revealNeighbor(
   ScrollPosition position,
   Rect rect, {
   bool forwardOnly = false,
+  bool reply = false,
 }) {
   if (!position.hasContentDimensions ||
       !position.hasPixels ||
@@ -171,14 +173,18 @@ void _revealNeighbor(
   final movement = previous == null
       ? rect.center.dy - height / 2
       : center - previous;
-  if (previous != null &&
+  // UIKit may return the same reply after a page turn with the viewport
+  // shifted underneath it. Re-evaluate a blocked lower edge without requiring
+  // a backward swipe. A successful jump puts it outside this trigger zone.
+  final atReplyEdge = reply && rect.bottom >= height * 0.70;
+  if (!atReplyEdge && previous != null &&
       movement.abs() < 0.5 &&
       rect.bottom > 0 &&
       rect.top < height)
     return;
   final down = rect.top >= height || (rect.bottom > 0 && movement >= 0);
   final gap = down ? height - rect.bottom : rect.top;
-  if (gap > height * 0.18) return;
+  if (gap > height * (reply && down ? 0.30 : 0.18)) return;
   // Reveal the trailing edge even if a single comment exceeds the viewport.
   // Leave more than one short row ahead. A 100px row on a 400px
   // viewport can now advance twice before the next semantics update.
@@ -347,10 +353,10 @@ void a11yEnsureVisible(
         _replyWait[position] = (row: WeakReference(context), generation: generation);
         return;
       }
-      _revealNeighbor(position, rect, forwardOnly: forwardOnly);
+      _revealNeighbor(position, rect, forwardOnly: forwardOnly, reply: followReply);
       if (followReply && position.hasContentDimensions &&
           position.extentAfter < 0.5 &&
-          rect.bottom >= position.viewportDimension * 0.82) {
+          rect.bottom >= position.viewportDimension * 0.70) {
         // A clamped jump did not necessarily expose a following comment.
         // Re-evaluate this row once there is real content below it.
         _lastCenter[position] = null;

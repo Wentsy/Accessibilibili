@@ -209,6 +209,23 @@ void main() {
     },
   );
 
+  testWidgets('a repeated reply at the edge advances without backing up', (
+    tester,
+  ) async {
+    await show(tester, readingReply: true);
+    focus(tester, 3);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 184);
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+    focus(tester, 3);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 184);
+    focus(tester, 3);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 184);
+  });
+
   testWidgets('middle row focus does not request a rendering frame', (
     tester,
   ) async {

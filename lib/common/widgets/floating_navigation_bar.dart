@@ -288,6 +288,7 @@ class _NavigationDestinationBuilderState
       explicitChildNodes: false,
       excludeSemantics: true,
       label: widget.label,
+      onTap: widget.enabled ? info.onTap : null,
       selected: widget.enabled && info.selectedIndex == info.index,
       child: GestureDetector(
       behavior: .opaque,

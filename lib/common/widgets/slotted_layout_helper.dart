@@ -1,6 +1,6 @@
 import 'package:flutter/rendering.dart'
     show Offset, RenderBox, BoxParentData, BoxHitTestResult;
-import 'package:material_ui/material_ui.dart'
+import 'package:flutter/widgets.dart'
     show SlottedContainerRenderObjectMixin;
 
 Offset getOffset(RenderBox child) {

@@ -1,6 +1,6 @@
 import 'package:PiliPlus/common/widgets/slotted_layout_helper.dart';
 import 'package:flutter/rendering.dart';
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/widgets.dart';
 
 enum MainType { sideBar, bottomNav, body }
 
@@ -11,11 +11,13 @@ class MainLayout
     required this.sideBar,
     required this.bottomNav,
     required this.body,
+    this.reserveBottomNav = false,
   });
 
   final Widget? sideBar;
   final Widget? bottomNav;
   final Widget body;
+  final bool reserveBottomNav;
 
   @override
   Iterable<MainType> get slots => MainType.values;
@@ -28,10 +30,16 @@ class MainLayout
   };
 
   @override
-  SlottedContainerRenderObjectMixin<MainType, RenderBox> createRenderObject(
+  _RenderMainLayout createRenderObject(BuildContext context) {
+    return _RenderMainLayout(reserveBottomNav);
+  }
+
+  @override
+  void updateRenderObject(
     BuildContext context,
+    _RenderMainLayout renderObject,
   ) {
-    return _RenderMainLayout();
+    renderObject.reserveBottomNav = reserveBottomNav;
   }
 }
 
@@ -39,6 +47,16 @@ class _RenderMainLayout extends RenderBox
     with
         SlottedContainerRenderObjectMixin<MainType, RenderBox>,
         SlottedLayoutMixin {
+  _RenderMainLayout(this._reserveBottomNav);
+
+  bool _reserveBottomNav;
+  set reserveBottomNav(bool value) {
+    if (_reserveBottomNav == value) return;
+    _reserveBottomNav = value;
+    markNeedsLayout();
+    markNeedsSemanticsUpdate();
+  }
+
   RenderBox? get sideBar => childForSlot(.sideBar);
   RenderBox? get bottomNav => childForSlot(.bottomNav);
   RenderBox get body => childForSlot(.body)!;
@@ -68,12 +86,14 @@ class _RenderMainLayout extends RenderBox
         height: constraints.maxHeight,
       );
     } else {
+      var bodyHeight = constraints.maxHeight;
       final bottomNav = this.bottomNav;
       if (bottomNav != null) {
         final bottomNavSize = ChildLayoutHelper.layoutChild(
           bottomNav,
           constraints.loosen(),
         );
+        if (_reserveBottomNav) bodyHeight -= bottomNavSize.height;
         setOffset(
           bottomNav,
           Offset(
@@ -86,7 +106,7 @@ class _RenderMainLayout extends RenderBox
       bodyOffset = .zero;
       bodyConstraints = BoxConstraints.tightFor(
         width: constraints.maxWidth,
-        height: constraints.maxHeight,
+        height: bodyHeight,
       );
     }
 
