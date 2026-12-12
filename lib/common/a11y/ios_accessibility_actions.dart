@@ -16,6 +16,8 @@ Future<void> initIosAccessibilityActions() async {
   _accessibilityChannel.setMethodCallHandler((call) async {
     if (call.method == 'readingFocus' && call.arguments is int) {
       voiceOverNativeFocus(call.arguments as int);
+    } else if (call.method == 'replyFocusCheck' && call.arguments is int) {
+      checkNativeReplyFocus(call.arguments as int);
     } else if (call.method == 'magicTap') {
       await PlPlayerController.instance?.togglePlaybackAccessible();
     }

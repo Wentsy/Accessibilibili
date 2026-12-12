@@ -732,13 +732,22 @@ private final class IOSTextLinkRotor {
           let element = notification.userInfo?[UIAccessibility.focusedElementUserInfoKey] as? NSObject,
           let semantics = NSClassFromString("SemanticsObject"),
           element.isKind(of: semantics) else { return }
-    // These cards and replies already have Flutter focus callbacks. Avoid
-    // sending a second platform message and serializing their semantics.
-    if let identifier = (element as? UIAccessibilityElement)?.accessibilityIdentifier,
-       identifier.hasPrefix("a11y-list-reply|") ||
-       identifier.hasPrefix("a11y-read-reply|") { return }
     guard element.responds(to: NSSelectorFromString("uid")),
           let uid = element.value(forKey: "uid") as? NSNumber else { return }
+    let identifier = (element as? UIAccessibilityElement)?.accessibilityIdentifier
+    if identifier?.hasPrefix("a11y-read-reply|") == true { return }
+    if identifier?.hasPrefix("a11y-list-reply|") == true {
+      // Give Flutter's normal callback priority. Never follow an old row
+      // after a rapid swipe or a recycled accessibility element.
+      DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) { [weak self, weak element] in
+        guard let row = element as? UIAccessibilityElement,
+              UIAccessibility.isVoiceOverRunning,
+              (UIAccessibility.focusedElement(using: .notificationVoiceOver) as? NSObject) === row,
+              row.accessibilityIdentifier == identifier else { return }
+        self?.accessibilityChannel?.invokeMethod("replyFocusCheck", arguments: uid)
+      }
+      return
+    }
     accessibilityChannel?.invokeMethod("readingFocus", arguments: uid)
   }
 

@@ -1,11 +1,12 @@
 import 'dart:async';
 
+import 'reply_reading_trace.dart';
+
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
 
 bool _edgeReading = false;
-bool get useContinuousReplyGroup => _edgeReading;
 int _focusGeneration = 0;
 final _lastCenter = Expando<double>();
 
@@ -19,6 +20,7 @@ void setVoiceOverEdgeReading(bool enabled) {
   if (_edgeReading == enabled) return;
   _queuedCheck = null;
   _queuedContext = null;
+  _focusedNode = null;
   _edgeReading = enabled;
   _focusGeneration++;
   if (enabled) {
@@ -37,6 +39,33 @@ class _ReadingViewport extends SemanticsTag {
 
 SemanticsTag? voiceOverViewportTag(BuildContext context) =>
     _edgeReading ? _ReadingViewport(context) : null;
+
+// UIKit confirmed the reply is still focused. Only replay a missing Dart
+// callback, never request a UIKit focus change or a page announcement.
+bool _nativeReplyRecovery = false;
+
+void checkNativeReplyFocus(int id) {
+  if (!_edgeReading || _focusedNode == id) return;
+  final binding = WidgetsBinding.instance;
+  final view = binding.platformDispatcher.implicitView;
+  if (view == null) return;
+  for (final renderView in binding.renderViews) {
+    if (renderView.flutterView.viewId != view.viewId) continue;
+    final owner = renderView.owner?.semanticsOwner;
+    final node = owner?.getSemanticsNode(id);
+    if (owner == null || node == null || !node.attached ||
+        !node.identifier.startsWith('a11y-list-reply|') ||
+        !node.getSemanticsData().hasAction(SemanticsAction.didGainAccessibilityFocus)) return;
+    _focusedNode = id;
+    _nativeReplyRecovery = true;
+    try {
+      owner.performAction(id, SemanticsAction.didGainAccessibilityFocus);
+    } finally {
+      _nativeReplyRecovery = false;
+    }
+    return;
+  }
+}
 
 // A row with a custom handler may already call a11yEnsureVisible. Its
 // synchronous request supersedes the fallback before the frame runs.
@@ -105,7 +134,10 @@ void _afterFocus(VoidCallback check, {BuildContext? owner}) {
 
 void _onFocus(SemanticsActionEvent event) {
   if (event.type == SemanticsAction.didLoseAccessibilityFocus) {
-    if (event.nodeId == _focusedNode) _focusGeneration++;
+    if (event.nodeId == _focusedNode) {
+      _focusedNode = null;
+      _focusGeneration++;
+    }
     return;
   }
   if (event.type != SemanticsAction.didGainAccessibilityFocus) return;
@@ -153,7 +185,6 @@ void _revealNeighbor(
   ScrollPosition position,
   Rect rect, {
   bool forwardOnly = false,
-  bool reply = false,
 }) {
   if (!position.hasContentDimensions ||
       !position.hasPixels ||
@@ -173,18 +204,14 @@ void _revealNeighbor(
   final movement = previous == null
       ? rect.center.dy - height / 2
       : center - previous;
-  // UIKit may return the same reply after a page turn with the viewport
-  // shifted underneath it. Re-evaluate a blocked lower edge without requiring
-  // a backward swipe. A successful jump puts it outside this trigger zone.
-  final atReplyEdge = reply && rect.bottom >= height * 0.70;
-  if (!atReplyEdge && previous != null &&
+  if (previous != null &&
       movement.abs() < 0.5 &&
       rect.bottom > 0 &&
       rect.top < height)
     return;
   final down = rect.top >= height || (rect.bottom > 0 && movement >= 0);
   final gap = down ? height - rect.bottom : rect.top;
-  if (gap > height * (reply && down ? 0.30 : 0.18)) return;
+  if (gap > height * 0.18) return;
   // Reveal the trailing edge even if a single comment exceeds the viewport.
   // Leave more than one short row ahead. A 100px row on a 400px
   // viewport can now advance twice before the next semantics update.
@@ -263,6 +290,7 @@ void a11yEnsureVisible(
   // During an append, protect against restoration to an old row above us,
   // but keep following the current reply toward the next page.
   final followReply = readingReply && _edgeReading;
+  final recovered = _nativeReplyRecovery;
   if (suppressed && !followReply) {
     if (recoverAfterSuppression) {
       cancelDeferredReplyFocus(context);
@@ -349,14 +377,23 @@ void a11yEnsureVisible(
     final position = scrollable.position;
     if (_edgeReading && position.axis == Axis.vertical) {
       final rect = itemRect.translate(0, -viewportRect.top);
+      final before = position.pixels;
       if (followReply && position.isScrollingNotifier.value) {
+        ReplyReadingTrace.of(position).record('捲動中等待');
         _replyWait[position] = (row: WeakReference(context), generation: generation);
         return;
       }
-      _revealNeighbor(position, rect, forwardOnly: forwardOnly, reply: followReply);
+      _revealNeighbor(position, rect, forwardOnly: forwardOnly);
+      if (followReply && position.hasContentDimensions && rect.isFinite &&
+          position.maxScrollExtent.isFinite) {
+        ReplyReadingTrace.of(position).record(
+          '${recovered ? "補焦點" : forwardRecovery ? "接續" : "焦點"} '
+          '下緣 ${rect.bottom.round()} 捲動 ${before.round()}→${position.pixels.round()}/${position.maxScrollExtent.round()}',
+        );
+      }
       if (followReply && position.hasContentDimensions &&
           position.extentAfter < 0.5 &&
-          rect.bottom >= position.viewportDimension * 0.70) {
+          rect.bottom >= position.viewportDimension * 0.82) {
         // A clamped jump did not necessarily expose a following comment.
         // Re-evaluate this row once there is real content below it.
         _lastCenter[position] = null;

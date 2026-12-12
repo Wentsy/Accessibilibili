@@ -3,6 +3,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/common/a11y/a11y_focus_scroll.dart';
+import '../lib/common/a11y/reply_reading_trace.dart';
 
 class _Paging extends ScrollBehavior {
   @override
@@ -209,21 +210,96 @@ void main() {
     },
   );
 
-  testWidgets('a repeated reply at the edge advances without backing up', (
-    tester,
-  ) async {
-    await show(tester, readingReply: true);
-    focus(tester, 3);
+  testWidgets(
+    'native fallback crosses 18-row batches without manual scrolling',
+    (tester) async {
+      final callbacks = <int>[];
+      final batches = <Widget>[];
+      Future<void> append() async {
+        final start = batches.length * 18;
+        batches.add(
+          SliverToBoxAdapter(
+            key: ValueKey('page$start'),
+            child: Semantics(
+              container: true,
+              explicitChildNodes: true,
+              sortKey: OrdinalSortKey(start + 2.0),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  for (var i = start; i < start + 18; i++)
+                    Builder(
+                      builder: (context) => Semantics(
+                        key: ValueKey(i),
+                        container: true,
+                        label: 'private comment $i',
+                        identifier: 'a11y-list-reply|123|$i',
+                        sortKey: OrdinalSortKey(i + 1.0),
+                        onDidGainAccessibilityFocus: () {
+                          callbacks.add(i);
+                          a11yEnsureVisible(context, readingReply: true);
+                        },
+                        child: SizedBox(height: i % 6 == 0 ? 185 : 100),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        );
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              size: Size(400, 400),
+              accessibleNavigation: true,
+            ),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Center(
+                child: SizedBox(
+                  width: 400,
+                  height: 400,
+                  child: CustomScrollView(
+                    controller: controller,
+                    cacheExtent: 800,
+                    slivers: [SliverMainAxisGroup(slivers: List.of(batches))],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await append();
+      for (var i = 0; i < 90; i++) {
+        if (i % 18 == 12) await append();
+        final node = tester.getSemantics(find.byKey(ValueKey(i)));
+        expect(node.getSemanticsData().label, 'private comment $i');
+        if (i % 18 < 14) focus(tester, i);
+        checkNativeReplyFocus(node.id);
+        checkNativeReplyFocus(node.id);
+        await tester.pumpAndSettle();
+        expect(callbacks.length, i + 1);
+      }
+      expect(callbacks, List.generate(90, (i) => i));
+      final report = ReplyReadingTrace.of(controller.position)
+          .report(controller.position);
+      expect(report, contains('補焦點'));
+      expect(report, isNot(contains('private comment')));
+      expect(report, isNot(contains('a11y-list-reply')));
+      expect(report.split('\n').length, lessThanOrEqualTo(27));
+    },
+  );
+
+  testWidgets('reply recovery ignores ordinary controls', (tester) async {
+    await show(tester);
+    checkNativeReplyFocus(
+      tester.getSemantics(find.byKey(const ValueKey(3))).id,
+    );
     await tester.pumpAndSettle();
-    expect(controller.offset, 184);
-    controller.jumpTo(0);
-    await tester.pumpAndSettle();
-    focus(tester, 3);
-    await tester.pumpAndSettle();
-    expect(controller.offset, 184);
-    focus(tester, 3);
-    await tester.pumpAndSettle();
-    expect(controller.offset, 184);
+    expect(controller.offset, 0);
   });
 
   testWidgets('middle row focus does not request a rendering frame', (

@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the continuous reading and navigation test above the 6125 import build.
-    $versionCode = [Math]::Max($versionCode, 6126)
+    # Keep the reply focus recovery test above the 6126 import build.
+    $versionCode = [Math]::Max($versionCode, 6127)
 
     $commitHash = (git rev-parse HEAD).Trim()
 
