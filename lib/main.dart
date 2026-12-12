@@ -96,7 +96,11 @@ void main() async {
   ScaledWidgetsFlutterBinding.ensureInitialized();
   final accessibilityReady = initIosAccessibilityActions();
   MediaKit.ensureInitialized();
-  await _initAppPath();
+  if (Platform.isIOS) {
+    await Future.wait([_initAppPath(), _initTmpPath()]);
+  } else {
+    await _initAppPath();
+  }
   try {
     await GStorage.init();
   } catch (e) {
@@ -108,21 +112,27 @@ void main() async {
   await Future.wait([
     accessibilityReady,
     _initDownPath(),
-    _initTmpPath(),
+    if (!Platform.isIOS) _initTmpPath(),
     CacheManager.ensureInitialized(),
     ?FontUtils.init(),
+    // These iOS services need preferences, not the image cache or fonts.
+    if (Platform.isIOS) ...[
+      if (Pref.horizontalScreen) ?fullMode() else ?portraitUpMode(),
+      setupServiceLocator(),
+      IOSPipHelper.init(),
+      if (Pref.dynamicColor) MyApp.initPlatformState().then<void>((_) {}),
+    ],
   ]);
   Get
     ..lazyPut(AccountService.new)
     ..lazyPut(DownloadService.new);
   HttpOverrides.global = _CustomHttpOverrides();
 
-  if (PlatformUtils.isMobile) {
-    if (Platform.isAndroid) MaxScreenSize.init();
+  if (Platform.isAndroid) {
+    MaxScreenSize.init();
     await Future.wait([
       if (Pref.horizontalScreen) ?fullMode() else ?portraitUpMode(),
       setupServiceLocator(),
-      if (Platform.isIOS) IOSPipHelper.init(),
     ]);
   } else if (Platform.isWindows) {
     if (await WebViewEnvironment.getAvailableVersion() != null) {
@@ -172,7 +182,7 @@ void main() async {
     }
   }
 
-  if (Pref.dynamicColor) {
+  if (!Platform.isIOS && Pref.dynamicColor) {
     await MyApp.initPlatformState();
   }
 

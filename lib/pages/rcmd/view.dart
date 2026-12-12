@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
@@ -80,7 +82,14 @@ class _RcmdPageState extends State<RcmdPage>
     LoadingState<List<dynamic>?> loadingState,
   ) {
     return switch (loadingState) {
-      Loading() => _buildSkeleton,
+      Loading() => Platform.isIOS && MediaQuery.accessibleNavigationOf(context)
+          ? const SliverToBoxAdapter(
+              child: Padding(
+                padding: EdgeInsets.symmetric(vertical: 16),
+                child: Center(child: Text('正在載入推薦影片')),
+              ),
+            )
+          : _buildSkeleton,
       Success(:final response) =>
         response != null && response.isNotEmpty
             ? SliverGrid.builder(

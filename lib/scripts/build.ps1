@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the swipe navigation test above the 6122 import build.
-    $versionCode = [Math]::Max($versionCode, 6123)
+    # Keep the startup test above the 6123 import build.
+    $versionCode = [Math]::Max($versionCode, 6124)
 
     $commitHash = (git rev-parse HEAD).Trim()
 
