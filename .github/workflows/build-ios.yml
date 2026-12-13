@@ -2,7 +2,7 @@ name: Build for iOS
 
 on:
   push:
-    branches: ['test/ios27-voiceover-fast']
+    branches: ['main', 'test/ios27-voiceover-fast']
   workflow_call:
     inputs:
       tag:

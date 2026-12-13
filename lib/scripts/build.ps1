@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the reply focus restoration above the 6139 import build.
-    $versionCode = [Math]::Max($versionCode, 6140)
+    # Keep the 2.2.1 backports above the 6140 import build.
+    $versionCode = [Math]::Max($versionCode, 6141)
 
     $commitHash = (git rev-parse HEAD).Trim()
 
