@@ -272,6 +272,7 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
   Widget buildReply(BuildContext context, int index, ReplyInfo item) {
     return ReplyItemGrpc(
       replyItem: item,
+      standaloneReading: true,
       a11ySortKey: useReplyReading ? OrdinalSortKey(index + 1.0) : null,
       onAccessibilityFocus: useReplyReading ? () {
         if (useIosReplyReading(context)) {

@@ -405,7 +405,7 @@ void main() {
   );
 
   testWidgets(
-    'compact replies retain the ninth focus and expose following rows across four batches',
+    'compact replies expose all 79 rows across four batches without toggling',
     (tester) async {
       final label = '完整評論內容' * 50;
       await tester.pumpWidget(
@@ -423,63 +423,51 @@ void main() {
                   child: CustomScrollView(
                     controller: controller,
                     slivers: [
-                      ReplyReadingLayout(
-                        child: SliverMainAxisGroup(
-                          slivers: [
-                            for (final (start, end) in [
-                              (1, 21),
-                              (22, 41),
-                              (42, 60),
-                              (61, 79),
-                            ])
-                              SliverToBoxAdapter(
-                                child: Semantics(
-                                  container: true,
-                                  explicitChildNodes: true,
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.stretch,
-                                    children: [
-                                      for (var i = start; i <= end; i++)
-                                        Builder(
-                                          builder: (context) {
-                                            final layout = ReplyLayoutScope.of(
-                                              context,
-                                            )!;
-                                            return Semantics(
-                                              key: ValueKey(i),
-                                              container: true,
-                                              identifier:
-                                                  'a11y-list-reply|1|$i',
-                                              sortKey: OrdinalSortKey(
-                                                i.toDouble(),
+                      SliverMainAxisGroup(
+                        slivers: [
+                          for (final (start, end) in [
+                            (1, 21),
+                            (22, 41),
+                            (42, 60),
+                            (61, 79),
+                          ])
+                            SliverToBoxAdapter(
+                              child: Semantics(
+                                container: true,
+                                explicitChildNodes: true,
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.stretch,
+                                  children: [
+                                    for (var i = start; i <= end; i++)
+                                      Builder(
+                                        builder: (context) {
+                                          return Semantics(
+                                            key: ValueKey(i),
+                                            container: true,
+                                            identifier: 'a11y-list-reply|1|$i',
+                                            sortKey: OrdinalSortKey(
+                                              i.toDouble(),
+                                            ),
+                                            label: label,
+                                            onDidGainAccessibilityFocus: () =>
+                                                a11yEnsureVisible(
+                                                  context,
+                                                  readingReply: true,
+                                                ),
+                                            child: ExcludeSemantics(
+                                              child: CompactReplyPreview(
+                                                label: label,
                                               ),
-                                              label: label,
-                                              onDidGainAccessibilityFocus: () =>
-                                                  a11yEnsureVisible(
-                                                    context,
-                                                    readingReply: true,
-                                                  ),
-                                              child: ExcludeSemantics(
-                                                child: layout.compact
-                                                    ? CompactReplyPreview(
-                                                        label: label,
-                                                      )
-                                                    : SizedBox(
-                                                        height: i == 9
-                                                            ? 418
-                                                            : 338.75,
-                                                      ),
-                                              ),
-                                            );
-                                          },
-                                        ),
-                                    ],
-                                  ),
+                                            ),
+                                          );
+                                        },
+                                      ),
+                                  ],
                                 ),
                               ),
-                          ],
-                        ),
+                            ),
+                        ],
                       ),
                     ],
                   ),
@@ -490,33 +478,11 @@ void main() {
         ),
       );
       Finder row(int i) => find.byKey(ValueKey(i), skipOffstage: false);
-      controller.jumpTo(2710);
-      await tester.pumpAndSettle();
-      focus(tester, 9);
-      await tester.pumpAndSettle();
-      expect(controller.offset, 2798);
-      expect(replyNeighborStatus(), contains('高度 48'));
-      final id = tester.getSemantics(row(9)).id;
-      Future<void> toggle(int i) async {
-        final context = tester.element(row(i));
-        context.getInheritedWidgetOfExactType<ReplyLayoutScope>()!.toggle(
-          context,
-        );
-        await tester.pumpAndSettle();
-        expect(
-          tester
-              .getRect(find.byType(CustomScrollView))
-              .contains(tester.getRect(row(i)).center),
-          isTrue,
-        );
-      }
-
-      await toggle(9);
-      expect(tester.getSemantics(row(9)).id, id);
-      expect(tester.getSemantics(row(9)).label, label);
+      expect(tester.getSize(row(1)).height, 64);
       final viewport = tester.getRect(find.byType(CustomScrollView));
-      for (var i = 10; i <= 79; i++) {
+      for (var i = 1; i <= 79; i++) {
         final node = tester.getSemantics(row(i));
+        expect(node.label, label);
         expect(node.flagsCollection.isHidden, isFalse, reason: 'reply $i');
         expect(
           viewport.contains(tester.getRect(row(i)).center),
@@ -526,8 +492,6 @@ void main() {
         focus(tester, i);
         await tester.pumpAndSettle();
       }
-      await toggle(79);
-      expect(tester.getSize(row(79)).height, 338.75);
     },
   );
 

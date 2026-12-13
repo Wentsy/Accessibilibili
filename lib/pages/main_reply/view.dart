@@ -139,6 +139,7 @@ class _MainReplyPageState extends State<MainReplyPage>
                     );
                   } else {
                     return ReplyItemGrpc(
+                      standaloneReading: true,
                       replyItem: response[index],
                       replyLevel: 1,
                       replyReply: throttleReplyReply,

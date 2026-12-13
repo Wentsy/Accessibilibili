@@ -1,3 +1,4 @@
+import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart' show useIosReplyReading;
 import 'dart:math';
 import 'package:flutter/semantics.dart';
 
@@ -76,6 +77,7 @@ class ReplyItemGrpc extends StatelessWidget {
     this.onDelete,
     this.a11ySortKey,
     this.onAccessibilityFocus,
+    this.standaloneReading = false,
     this.upMid,
     this.showDialogue,
     this.getTag,
@@ -94,6 +96,8 @@ class ReplyItemGrpc extends StatelessWidget {
   /// 🔴 無障礙：穩定排序鍵
   final OrdinalSortKey? a11ySortKey;
   final VoidCallback? onAccessibilityFocus;
+  // Video rows already have an outer ReplyA11ySemantics. Never wrap them twice.
+  final bool standaloneReading;
 
   final Int64? upMid;
   final VoidCallback? showDialogue;
@@ -129,6 +133,32 @@ class ReplyItemGrpc extends StatelessWidget {
       },
     );
 
+    // 🔴 無障礙：整則評論一個語義節點，VoiceOver 左右滑逐則瀏覽
+    // YouTube iOS 模式：暱稱 → 內容 → [圖片] → 讚數 → 回覆數，單一焦點
+    final hasPic = replyItem.content.pictures.isNotEmpty;
+    final String picPart = hasPic ? '，[圖片]' : '';
+    final message = replyDisplayText(replyItem.content.message, hasPictures: hasPic);
+    final String a11yLabel =
+        '${replyItem.member.name} 說：$message$picPart'
+        '${replyItem.like > 0 ? '，${replyItem.like} 個讚' : ''}'
+        '${replyItem.count > 0 ? '，共 ${replyItem.count} 條回覆' : ''}';
+    // Skip rich text, image and nested preview construction in reading mode.
+    if ((standaloneReading || onAccessibilityFocus != null) &&
+        useIosReplyReading(context)) {
+      return ReplyA11ySemantics(
+        replyItem: replyItem,
+        label: a11yLabel,
+        sortKey: a11ySortKey,
+        onAccessibilityFocus: onAccessibilityFocus,
+        onMore: showMore,
+        onTap: replyItem.count > 0
+            ? () => replyReply?.call(replyItem, null)
+            : showMore,
+        onTapHint: replyItem.count > 0 ? '點兩下展開回覆' : '點兩下開啟更多操作',
+        child: const SizedBox.shrink(),
+      );
+    }
+
     Widget child = Padding(
       padding: const .fromLTRB(12, 14, 8, 5),
       child: _buildContent(context, colorScheme),
@@ -145,37 +175,6 @@ class ReplyItemGrpc extends StatelessWidget {
             color: colorScheme.outline.withValues(alpha: 0.08),
           ),
         ],
-      );
-    }
-    // 🔴 無障礙：整則評論一個語義節點，VoiceOver 左右滑逐則瀏覽
-    // YouTube iOS 模式：暱稱 → 內容 → [圖片] → 讚數 → 回覆數，單一焦點
-    final hasPic = replyItem.content.pictures.isNotEmpty;
-    final String picPart = hasPic ? '，[圖片]' : '';
-    final message = replyDisplayText(replyItem.content.message, hasPictures: hasPic);
-    final String a11yLabel =
-        '${replyItem.member.name} 說：$message$picPart'
-        '${replyItem.like > 0 ? '，${replyItem.like} 個讚' : ''}'
-        '${replyItem.count > 0 ? '，共 ${replyItem.count} 條回覆' : ''}';
-    if (onAccessibilityFocus != null) {
-      return ReplyA11ySemantics(
-        replyItem: replyItem,
-        label: a11yLabel,
-        sortKey: a11ySortKey,
-        onAccessibilityFocus: onAccessibilityFocus,
-        onMore: showMore,
-        onTap: replyItem.count > 0
-            ? () => replyReply?.call(replyItem, null)
-            : showMore,
-        onTapHint: replyItem.count > 0 ? '點兩下展開回覆' : '點兩下開啟更多操作',
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            onTap: () => replyReply?.call(replyItem, null),
-            onLongPress: showMore,
-            onSecondaryTap: PlatformUtils.isMobile ? null : showMore,
-            child: child,
-          ),
-        ),
       );
     }
     return Semantics(
