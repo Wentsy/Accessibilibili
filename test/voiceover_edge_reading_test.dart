@@ -284,7 +284,7 @@ void main() {
         checkNativeReplyFocus(node.id);
         await tester.pumpAndSettle();
         expect(callbacks.length, i + 1);
-        if (i % 18 == 17) expect(replyNeighborStatus(), contains('跨批'));
+        if (i % 18 == 17) expect(replyNeighborStatus(), contains('跨群組'));
       }
       expect(callbacks, List.generate(90, (i) => i));
       final report = ReplyReadingTrace.of(controller.position)
@@ -389,7 +389,7 @@ void main() {
         expect(viewport.contains(box.center), isTrue);
         if (row == 10) {
           expect(controller.offset, 2946);
-          expect(replyNeighborStatus(), contains('可見 同批'));
+          expect(replyNeighborStatus(), contains('可見 同群組'));
           final next = tester.getRect(find.byKey(const ValueKey(11)));
           expect(viewport.intersect(next).height, 48);
           expect(
@@ -423,7 +423,7 @@ void main() {
                   child: CustomScrollView(
                     controller: controller,
                     slivers: [
-                      SliverMainAxisGroup(
+                      ReplyReadingSequence(
                         slivers: [
                           for (final (start, end) in [
                             (1, 21),
@@ -432,39 +432,32 @@ void main() {
                             (61, 79),
                           ])
                             SliverToBoxAdapter(
-                              child: Semantics(
-                                container: true,
-                                explicitChildNodes: true,
-                                child: Column(
-                                  crossAxisAlignment:
-                                      CrossAxisAlignment.stretch,
-                                  children: [
-                                    for (var i = start; i <= end; i++)
-                                      Builder(
-                                        builder: (context) {
-                                          return Semantics(
-                                            key: ValueKey(i),
-                                            container: true,
-                                            identifier: 'a11y-list-reply|1|$i',
-                                            sortKey: OrdinalSortKey(
-                                              i.toDouble(),
-                                            ),
-                                            label: label,
-                                            onDidGainAccessibilityFocus: () =>
-                                                a11yEnsureVisible(
-                                                  context,
-                                                  readingReply: true,
-                                                ),
-                                            child: ExcludeSemantics(
-                                              child: CompactReplyPreview(
-                                                label: label,
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var i = start; i <= end; i++)
+                                    Builder(
+                                      builder: (context) {
+                                        return Semantics(
+                                          key: ValueKey(i),
+                                          container: true,
+                                          identifier: 'a11y-list-reply|1|$i',
+                                          sortKey: OrdinalSortKey(i.toDouble()),
+                                          label: label,
+                                          onDidGainAccessibilityFocus: () =>
+                                              a11yEnsureVisible(
+                                                context,
+                                                readingReply: true,
                                               ),
+                                          child: ExcludeSemantics(
+                                            child: CompactReplyPreview(
+                                              label: label,
                                             ),
-                                          );
-                                        },
-                                      ),
-                                  ],
-                                ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                ],
                               ),
                             ),
                         ],
@@ -491,6 +484,105 @@ void main() {
         );
         focus(tester, i);
         await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  testWidgets(
+    '6130 stop at 39: next batch is an adjacent sibling in both directions',
+    (tester) async {
+      Finder row(int i) => find.byKey(ValueKey(i), skipOffstage: false);
+      Future<void> showPages(int count) async {
+        await tester.pumpWidget(
+          MediaQuery(
+            data: const MediaQueryData(
+              accessibleNavigation: true,
+              size: Size(390, 347),
+            ),
+            child: Directionality(
+              textDirection: TextDirection.ltr,
+              child: Center(
+                child: SizedBox(
+                  width: 390,
+                  height: 347,
+                  child: CustomScrollView(
+                    controller: controller,
+                    slivers: [
+                      const SliverToBoxAdapter(child: SizedBox(height: 40)),
+                      ReplyReadingSequence(
+                        slivers: [
+                          for (final (start, end) in [
+                            (1, 19),
+                            (20, 39),
+                            (40, 58),
+                            (59, 66),
+                          ].take(count))
+                            SliverToBoxAdapter(
+                              key: ValueKey('batch$start'),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  for (var i = start; i <= end; i++)
+                                    Builder(
+                                      builder: (context) => Semantics(
+                                        key: ValueKey(i),
+                                        container: true,
+                                        label: 'Reply $i',
+                                        identifier: 'a11y-list-reply|1|$i',
+                                        sortKey: OrdinalSortKey(i.toDouble()),
+                                        onDidGainAccessibilityFocus: () =>
+                                            a11yEnsureVisible(
+                                              context,
+                                              readingReply: true,
+                                            ),
+                                        child: const SizedBox(height: 64),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          const SliverToBoxAdapter(
+                            child: SizedBox(height: 159),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+      }
+
+      await showPages(3);
+      controller.jumpTo(2157);
+      await tester.pumpAndSettle();
+      focus(tester, 37);
+      await tester.pumpAndSettle();
+      final id = tester.getSemantics(row(37)).id;
+      await showPages(4);
+      expect(tester.getSemantics(row(37)).id, id);
+      expect(controller.position.maxScrollExtent, 4076);
+      var firstPass = true;
+      for (final i in [38, 39, 40, 39, 38, 39, 40, 41]) {
+        final node = tester.getSemantics(row(i));
+        expect(node.flagsCollection.isHidden, isFalse);
+        focus(tester, i);
+        await tester.pumpAndSettle();
+        if (i == 39) {
+          if (firstPass) expect(controller.offset, closeTo(2285, 0.5));
+          firstPass = false;
+          final current = tester.getSemantics(row(39));
+          final next = tester.getSemantics(row(40));
+          expect(next.parent, same(current.parent));
+          final ordered = current.parent!.debugListChildrenInOrder(
+            DebugSemanticsDumpOrder.traversalOrder,
+          );
+          expect(ordered[ordered.indexOf(current) + 1], same(next));
+          expect(replyNeighborStatus(), contains('可見 同群組 高度 64'));
+        }
       }
     },
   );

@@ -1,3 +1,4 @@
+import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/material.dart';
 
 class CompactReplyPreview extends StatelessWidget {
@@ -25,5 +26,21 @@ class CompactReplyPreview extends StatelessWidget {
         style: Theme.of(context).textTheme.bodyMedium,
       ),
     ),
+  );
+}
+
+/// Keep separate layout/cache slivers but expose a single traversal order.
+/// The root reply and sort controls precede this list.
+class ReplyReadingSequence extends StatelessWidget {
+  const ReplyReadingSequence({super.key, required this.slivers});
+
+  final List<Widget> slivers;
+
+  @override
+  Widget build(BuildContext context) => SliverSemantics(
+    container: true,
+    explicitChildNodes: true,
+    sortKey: const OrdinalSortKey(2),
+    sliver: SliverMainAxisGroup(slivers: slivers),
   );
 }

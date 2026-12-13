@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_reading_layout.dart';
 import 'package:PiliPlus/common/a11y/reply_reading_trace.dart';
 import 'dart:async' show scheduleMicrotask;
 import 'package:PiliPlus/common/a11y/reply_batch_cache.dart';
@@ -182,8 +183,8 @@ class ReplyReadingSliver extends StatefulWidget {
 }
 
 class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
-  // The final item is the pagination footer. Seal each loaded batch before
-  // appending its successor so the active batch retains its semantic children.
+  // The final item is the pagination footer. Reuse earlier slivers on append
+  // without introducing a VoiceOver container at every page break.
   final _batchStarts = <int>[0];
   final _cache = ReplyBatchCache();
 
@@ -231,7 +232,7 @@ class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
           ModalRoute.of(context)?.isCurrent != false && useIosReplyReading(context));
     });
     final footer = widget.itemCount - 1;
-    return SliverMainAxisGroup(
+    return ReplyReadingSequence(
       slivers: [
         ..._cache.build(
           replies: widget.controller.loadingState.value.dataOrNull,
@@ -239,19 +240,13 @@ class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
           starts: _batchStarts,
           buildBatch: (start, end) => SliverToBoxAdapter(
             key: ValueKey(start),
-            child: Semantics(
-              container: true,
-              explicitChildNodes: true,
-              // Root comment and sort controls occupy positions 0 and 1.
-              sortKey: OrdinalSortKey(start + 2.0),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var index = start; index < end; index++)
-                    widget.itemBuilder(context, index),
-                ],
-              ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (var index = start; index < end; index++)
+                  widget.itemBuilder(context, index),
+              ],
             ),
           ),
         ),

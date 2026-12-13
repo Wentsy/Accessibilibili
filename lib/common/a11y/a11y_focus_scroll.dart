@@ -204,11 +204,12 @@ String replyNeighborStatus() {
         return next == null;
       });
     }
-    inspect(group.parent ?? group);
+    inspect(group);
+    if (next == null && group.parent != null) inspect(group.parent!);
     final match = next;
     if (match == null) return '鄰近群組未找到下一則';
     return '下一則 ${match.flagsCollection.isHidden || match.isInvisible ? "隱藏" : "可見"} '
-        '${match.parent == group ? "同批" : "跨批"} 高度 ${match.rect.height.round()}';
+        '${match.parent == group ? "同群組" : "跨群組"} 高度 ${match.rect.height.round()}';
   }
   return '未找到評論焦點';
 }
