@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the touch exploration fix above the 6137 import build.
-    $versionCode = [Math]::Max($versionCode, 6138)
+    # Keep the swipe recovery fix above the 6138 import build.
+    $versionCode = [Math]::Max($versionCode, 6139)
 
     $commitHash = (git rev-parse HEAD).Trim()
 

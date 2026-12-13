@@ -737,6 +737,7 @@ void main() {
     }
     await mount(true, 125);
     for (var i = 77; i <= 125; i++) {
+      noteExploredNode(tester.getSemantics(row(i)).id);
       expect(tester.getSemantics(row(i)).flagsCollection.isHidden, isFalse);
       focus(tester, i);
       await tester.pumpAndSettle();
@@ -815,6 +816,39 @@ void main() {
       );
     }
   }
+  for (final explicit in [true, false]) {
+    testWidgets(
+      'hit-tested swipes keep paging in both directions, explicit $explicit',
+      (tester) async {
+        await show(tester, explicit: explicit, readingReply: explicit);
+        for (final i in [
+          for (var j = 0; j < 36; j++) j,
+          for (var j = 34; j >= 0; j--) j,
+        ]) {
+          final node = tester.getSemantics(find.byKey(ValueKey(i)));
+          expect(node.flagsCollection.isHidden, isFalse, reason: 'row $i');
+          noteExploredNode(node.id);
+          focus(tester, i);
+          await tester.pumpAndSettle();
+        }
+        expect(controller.offset, 0);
+        await tester.pump(const Duration(milliseconds: 350));
+      },
+    );
+  }
+  testWidgets('a direct jump to the other edge stays put', (tester) async {
+    await show(tester);
+    controller.jumpTo(450);
+    await tester.pumpAndSettle();
+    for (final i in [4, 8, 4]) {
+      noteExploredNode(tester.getSemantics(find.byKey(ValueKey(i))).id);
+      focus(tester, i);
+      await tester.pumpAndSettle();
+      expect(controller.offset, 450);
+    }
+    await tester.pump(const Duration(milliseconds: 350));
+  });
+
   testWidgets('unused direct hit expires before a later swipe', (tester) async {
     await show(tester);
     noteExploredNode(tester.getSemantics(find.byKey(const ValueKey(3))).id);
@@ -831,7 +865,10 @@ void main() {
       controller.jumpTo(450);
       await tester.pumpAndSettle();
       for (final i in [8, 7, 6, 5, 4, 5, 6, 7, 8]) {
-        noteExploredNode(tester.getSemantics(find.byKey(ValueKey(i))).id);
+        noteExploredNode(
+          tester.getSemantics(find.byKey(ValueKey(i))).id,
+          tracing: true,
+        );
         focus(tester, i);
         await tester.pumpAndSettle();
         expect(controller.offset, 450);

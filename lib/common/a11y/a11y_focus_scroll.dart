@@ -7,7 +7,7 @@ import 'package:flutter/material.dart';
 bool _edgeReading = false;
 bool get useWindowedReplyList => _edgeReading;
 int _focusGeneration = 0;
-final _lastCenter = Expando<double>();
+final _lastRow = Expando<({double center, double height})>();
 
 // Flutter lays out this much content on EACH side. On iOS 27 the edge
 // reader advances before the last visible row, so we can keep two screens
@@ -178,20 +178,23 @@ void _onFocus(SemanticsActionEvent event) {
 
 int? _focusedNode;
 int? _exploredNode;
+bool _tracing = false;
 Timer? _explorationTimeout;
 
 void _clearExploration() {
   _explorationTimeout?.cancel();
   _explorationTimeout = null;
   _exploredNode = null;
+  _tracing = false;
 }
 
 // UIKit hit-testing and Flutter focus arrive on separate channels. Match
 // only the touched node, and expire unused hits (including cancelled touches).
-void noteExploredNode(int id) {
+void noteExploredNode(int id, {bool tracing = false}) {
   if (!_edgeReading) return;
   _clearExploration();
   _exploredNode = id;
+  _tracing = tracing;
   _explorationTimeout = Timer(const Duration(milliseconds: 300), _clearExploration);
 }
 
@@ -221,13 +224,17 @@ void _revealNeighbor(
   if (height <= 0) return;
   final sign = position.axisDirection == AxisDirection.up ? -1.0 : 1.0;
   final center = rect.center.dy + sign * position.pixels;
-  final previous = _lastCenter[position];
-  _lastCenter[position] = center;
-  // Keep the direction baseline for the next swipe, but do not pull a
-  // visible row out from under an exploring finger, even at either edge.
+  final prior = _lastRow[position];
+  final previous = prior?.center;
+  _lastRow[position] = (center: center, height: rect.height);
+  // Hit tests alone cannot distinguish exploration from a swipe. Preserve
+  // direct landings and continuous finger motion, but let adjacent rows
+  // advance even if UIKit hit-tested every item in the sequence.
   if (_exploredNode != null && _exploredNode == _focusedNode &&
       rect.bottom > 0 && rect.top < height) {
-    return;
+    final adjacent = prior != null &&
+        (center - prior.center).abs() <= (prior.height + rect.height) / 2 + 24;
+    if (_tracing || !adjacent) return;
   }
   final movement = previous == null
       ? rect.center.dy - height / 2
@@ -429,7 +436,7 @@ void a11yEnsureVisible(
           rect.bottom >= position.viewportDimension * 0.82) {
         // A clamped jump did not necessarily expose a following comment.
         // Re-evaluate this row once there is real content below it.
-        _lastCenter[position] = null;
+        _lastRow[position] = null;
         _replyWait[position] = (row: WeakReference(context), generation: generation);
       }
       return;

@@ -10,18 +10,28 @@ enum VoiceOverTouchTarget {
   private static weak var last: NSObject?
   private static var sentAt: TimeInterval = 0
 
-  static func note(_ result: AnyObject?) {
+  // Compare successive local samples before coalescing duplicate hit tests.
+  // A single hit can also be a VoiceOver query during linear navigation.
+  private static var sample: (point: CGPoint, time: TimeInterval)?
+
+  static func note(_ result: AnyObject?, at point: CGPoint) {
     guard Thread.isMainThread, let channel,
           let element = result as? NSObject,
           let semantics = NSClassFromString("SemanticsObject"),
           element.isKind(of: semantics),
           element.responds(to: NSSelectorFromString("uid")) else { return }
     let now = ProcessInfo.processInfo.systemUptime
+    let previous = sample
+    sample = (point, now)
     if last === element && now - sentAt < 0.08 { return }
+    let tracing = previous.map { old -> Bool in
+      let distance = hypot(point.x - old.point.x, point.y - old.point.y)
+      return now - old.time < 0.10 && distance > 0 && distance < 44
+    } ?? false
     guard let uid = element.value(forKey: "uid") as? NSNumber else { return }
     last = element
     sentAt = now
-    channel.invokeMethod("exploredNode", arguments: uid)
+    channel.invokeMethod(tracing ? "tracedNode" : "exploredNode", arguments: uid)
   }
 }
 
@@ -155,7 +165,7 @@ private enum VoiceOverComposerTouchBridge {
       }
 
       let result = original(object, selector, point, event)
-      VoiceOverTouchTarget.note(result)
+      VoiceOverTouchTarget.note(result, at: point)
       return result
     }
 
