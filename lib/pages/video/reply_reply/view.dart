@@ -1,4 +1,4 @@
-import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverReplyCacheExtent;
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
 import 'package:flutter/semantics.dart';
@@ -259,7 +259,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
         child: CustomScrollView(
           key: PageStorageKey('reply-thread-${widget.rpid}-${widget.dialog ?? 0}'),
           cacheExtent: MediaQuery.accessibleNavigationOf(context)
-              ? voiceOverCacheExtent(context)
+              ? voiceOverReplyCacheExtent(context)
               : 3000,
           controller: scrollController,
           physics: const AlwaysScrollableScrollPhysics(),

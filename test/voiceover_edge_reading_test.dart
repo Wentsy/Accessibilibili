@@ -643,6 +643,110 @@ void main() {
     },
   );
 
+  testWidgets('6134: retain the reply prefix when focus moves from 33 to 34', (
+    tester,
+  ) async {
+    Finder row(int i) => find.byKey(ValueKey(i), skipOffstage: false);
+    Future<void> mount(bool stable, int count) async {
+      await tester.pumpWidget(
+        MediaQuery(
+          data: const MediaQueryData(
+            size: Size(390, 844),
+            accessibleNavigation: true,
+          ),
+          child: Directionality(
+            textDirection: TextDirection.ltr,
+            child: Center(
+              child: SizedBox(
+                width: 390,
+                height: 347,
+                child: Builder(
+                  builder: (context) => CustomScrollView(
+                    controller: controller,
+                    cacheExtent: stable
+                        ? voiceOverReplyCacheExtent(context)
+                        : voiceOverCacheExtent(context),
+                    slivers: [
+                      const SliverToBoxAdapter(child: SizedBox(height: 40)),
+                      WindowedReplyList(
+                        rows: count,
+                        footer: const SizedBox(height: 159),
+                        itemBuilder: (_, index) {
+                          final i = index + 1;
+                          return Builder(
+                            builder: (context) => Semantics(
+                              key: ValueKey(i),
+                              container: true,
+                              label: 'row $i',
+                              identifier: 'a11y-list-reply|1|$i',
+                              sortKey: OrdinalSortKey(i.toDouble()),
+                              onDidGainAccessibilityFocus: () =>
+                                  a11yEnsureVisible(
+                                    context,
+                                    readingReply: true,
+                                  ),
+                              child: const SizedBox(height: 64),
+                            ),
+                          );
+                        },
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    List<int> window() {
+      final parent = tester.getSemantics(row(33)).parent!;
+      return parent
+          .debugListChildrenInOrder(DebugSemanticsDumpOrder.traversalOrder)
+          .where((n) => n.identifier.startsWith('a11y-list-reply|'))
+          .map((n) => (n.sortKey as OrdinalSortKey).order.toInt())
+          .toList();
+    }
+
+    await mount(false, 76);
+    controller.jumpTo(1885);
+    await tester.pumpAndSettle();
+    final old = window();
+    focus(tester, 33);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 2013);
+    expect([old.first, old.last], [3, 61]);
+    expect([window().first, window().last], [5, 63]);
+    expect(replyNeighborStatus(), contains('同群組序位 5 至 63'));
+    await mount(true, 76);
+    final id = tester.getSemantics(row(33)).id;
+    for (final offset in [1885.0, 2013.0, 2397.0]) {
+      controller.jumpTo(offset);
+      await tester.pumpAndSettle();
+      expect(window(), List.generate(76, (i) => i + 1));
+      expect(tester.getSemantics(row(33)).id, id);
+    }
+    controller.jumpTo(0);
+    await tester.pumpAndSettle();
+    for (var i = 1; i <= 76; i++) {
+      expect(tester.getSemantics(row(i)).flagsCollection.isHidden, isFalse);
+      focus(tester, i);
+      await tester.pumpAndSettle();
+      if (i == 33) {
+        expect(controller.offset, 2013);
+        expect(replyNeighborStatus(), contains('同群組序位 1 至 76'));
+      }
+      expect(window().indexOf(i), i - 1);
+    }
+    controller.jumpTo(2013);
+    await tester.pumpAndSettle();
+    await mount(true, 500);
+    expect(row(500), findsNothing);
+    expect(window().length, lessThan(220));
+  });
+
   testWidgets('middle row focus does not request a rendering frame', (
     tester,
   ) async {

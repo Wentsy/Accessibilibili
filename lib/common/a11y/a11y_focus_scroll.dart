@@ -17,6 +17,12 @@ final _lastCenter = Expando<double>();
 double voiceOverCacheExtent(BuildContext context) =>
     MediaQuery.sizeOf(context).height * (_edgeReading ? 2.0 : 8.0);
 
+// Compact reply rows are at least 64 points high. Keep the first hundred
+// within reach while reading forward, without mounting unbounded threads.
+// Other feeds and older systems retain their existing cache policy.
+double voiceOverReplyCacheExtent(BuildContext context) =>
+    _edgeReading ? 100 * 64.0 : voiceOverCacheExtent(context);
+
 void setVoiceOverEdgeReading(bool enabled) {
   if (_edgeReading == enabled) return;
   _queuedCheck = null;
@@ -192,12 +198,18 @@ String replyNeighborStatus({ValueChanged<String>? onNext}) {
     if (key is! OrdinalSortKey) return '無排序資料';
     final group = row.parent;
     if (group == null) break;
+    var first = key.order;
+    var last = key.order;
     final visibleHeights = <int, int>{};
     SemanticsNode? next;
     void inspect(SemanticsNode node) {
       final order = node.sortKey;
       if (order is OrdinalSortKey &&
           node.identifier.startsWith('a11y-list-reply|')) {
+        if (node.parent == group) {
+          if (order.order < first) first = order.order;
+          if (order.order > last) last = order.order;
+        }
         final delta = order.order - key.order;
         if (delta == 1) next = node;
         if (delta >= 1 && delta <= 3 && delta == delta.round() &&
@@ -208,17 +220,18 @@ String replyNeighborStatus({ValueChanged<String>? onNext}) {
       }
       node.visitChildren((child) {
         inspect(child);
-        return visibleHeights.length < 3;
+        return true;
       });
     }
     inspect(group);
     if (next == null && group.parent != null) inspect(group.parent!);
     final match = next;
-    if (match == null) return '鄰近群組未找到下一則';
+    final range = '同群組序位 ${first.round()} 至 ${last.round()}';
+    if (match == null) return '鄰近群組未找到下一則\n$range';
     onNext?.call(match.identifier);
     return '下一則 ${match.flagsCollection.isHidden || match.isInvisible ? "隱藏" : "可見"} '
         '${match.parent == group ? "同群組" : "跨群組"} 高度 ${match.rect.height.round()}\n'
-        '後三則可見高度 ${visibleHeights[1] ?? 0}/${visibleHeights[2] ?? 0}/${visibleHeights[3] ?? 0}';
+        '後三則可見高度 ${visibleHeights[1] ?? 0}/${visibleHeights[2] ?? 0}/${visibleHeights[3] ?? 0}\n$range';
   }
   return '未找到評論焦點';
 }
