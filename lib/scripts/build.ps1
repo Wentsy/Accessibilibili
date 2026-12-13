@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the cross-batch reading test above the 6130 import build.
-    $versionCode = [Math]::Max($versionCode, 6131)
+    # Keep the compact lookahead test above the 6131 import build.
+    $versionCode = [Math]::Max($versionCode, 6132)
 
     $commitHash = (git rev-parse HEAD).Trim()
 

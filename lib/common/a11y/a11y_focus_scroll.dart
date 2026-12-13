@@ -191,17 +191,23 @@ String replyNeighborStatus() {
     if (key is! OrdinalSortKey) return '無排序資料';
     final group = row.parent;
     if (group == null) break;
+    final visibleHeights = <int, int>{};
     SemanticsNode? next;
     void inspect(SemanticsNode node) {
       final order = node.sortKey;
-      if (order is OrdinalSortKey && order.order == key.order + 1 &&
+      if (order is OrdinalSortKey &&
           node.identifier.startsWith('a11y-list-reply|')) {
-        next = node;
+        final delta = order.order - key.order;
+        if (delta == 1) next = node;
+        if (delta >= 1 && delta <= 3 && delta == delta.round() &&
+            !node.flagsCollection.isHidden && !node.isInvisible) {
+          visibleHeights[delta.toInt()] = node.rect.height.round();
+        }
         return;
       }
       node.visitChildren((child) {
         inspect(child);
-        return next == null;
+        return visibleHeights.length < 3;
       });
     }
     inspect(group);
@@ -209,7 +215,8 @@ String replyNeighborStatus() {
     final match = next;
     if (match == null) return '鄰近群組未找到下一則';
     return '下一則 ${match.flagsCollection.isHidden || match.isInvisible ? "隱藏" : "可見"} '
-        '${match.parent == group ? "同群組" : "跨群組"} 高度 ${match.rect.height.round()}';
+        '${match.parent == group ? "同群組" : "跨群組"} 高度 ${match.rect.height.round()}\n'
+        '後三則可見高度 ${visibleHeights[1] ?? 0}/${visibleHeights[2] ?? 0}/${visibleHeights[3] ?? 0}';
   }
   return '未找到評論焦點';
 }
@@ -247,13 +254,19 @@ void _revealNeighbor(
     return;
   final down = rect.top >= height || (rect.bottom > 0 && movement >= 0);
   final gap = down ? height - rect.bottom : rect.top;
-  // A tall reply may already have been revealed by showOnScreen. Moving
-  // another 46% puts its centre at or behind the sticky header. Expose a
-  // narrow strip of the adjacent reply instead. Short rows retain the
-  // original look-ahead, including grids and non-comment feeds.
-  final tallReply = readingReply && rect.height >= height * 0.55;
-  final preview = tallReply ? (height * 0.15).clamp(0.0, 48.0) : height * 0.46;
-  if (gap >= preview || gap > height * 0.18) return;
+  // When five compact rows fit, leave two complete successors even on
+  // frames without a jump. Advance by two rows at a time and keep at least
+  // one row above the focus. Preserve reverse swipes and other feeds.
+  final compactForward = readingReply && down && rect.height * 5 <= height;
+  final double preview;
+  if (compactForward) {
+    if (gap >= rect.height * 2) return;
+    preview = (rect.height * 3.25).clamp(0.0, height - rect.height * 2);
+  } else {
+    final tallReply = readingReply && rect.height >= height * 0.55;
+    preview = tallReply ? (height * 0.15).clamp(0.0, 48.0) : height * 0.46;
+    if (gap >= preview || gap > height * 0.18) return;
+  }
   final delta = (preview - gap) * (down ? sign : -sign);
   if (forwardOnly && delta < 0) return;
   final target = (position.pixels + delta)

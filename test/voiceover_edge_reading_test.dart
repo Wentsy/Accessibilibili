@@ -484,12 +484,21 @@ void main() {
         );
         focus(tester, i);
         await tester.pumpAndSettle();
+        if (i <= 77) {
+          for (final index in [i, i + 1, i + 2]) {
+            expect(
+              viewport.intersect(tester.getRect(row(index))).height,
+              closeTo(64, 0.01),
+              reason: 'focus $i, row $index',
+            );
+          }
+        }
       }
     },
   );
 
   testWidgets(
-    '6130 stop at 39: next batch is an adjacent sibling in both directions',
+    '6131 stop at 39: expose three successors and preserve reverse order',
     (tester) async {
       Finder row(int i) => find.byKey(ValueKey(i), skipOffstage: false);
       Future<void> showPages(int count) async {
@@ -515,7 +524,7 @@ void main() {
                             (1, 19),
                             (20, 39),
                             (40, 58),
-                            (59, 66),
+                            (59, 70),
                           ].take(count))
                             SliverToBoxAdapter(
                               key: ValueKey('batch$start'),
@@ -564,7 +573,7 @@ void main() {
       final id = tester.getSemantics(row(37)).id;
       await showPages(4);
       expect(tester.getSemantics(row(37)).id, id);
-      expect(controller.position.maxScrollExtent, 4076);
+      expect(controller.position.maxScrollExtent, 4332);
       var firstPass = true;
       for (final i in [38, 39, 40, 39, 38, 39, 40, 41]) {
         final node = tester.getSemantics(row(i));
@@ -572,7 +581,10 @@ void main() {
         focus(tester, i);
         await tester.pumpAndSettle();
         if (i == 39) {
-          if (firstPass) expect(controller.offset, closeTo(2285, 0.5));
+          if (firstPass) {
+            expect(controller.offset, closeTo(2397, 0.5));
+            expect(replyNeighborStatus(), contains('後三則可見高度 64/64/64'));
+          }
           firstPass = false;
           final current = tester.getSemantics(row(39));
           final next = tester.getSemantics(row(40));
