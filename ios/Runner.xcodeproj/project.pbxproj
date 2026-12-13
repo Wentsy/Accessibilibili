@@ -19,7 +19,7 @@
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
 		AB11AB11AB11AB11AB110011 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110001; };
 		AB11AB11AB11AB11AB110012 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110002; };
-		AB11AB11AB11AB11AB110013 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110003; };
+		AB11AB11AB11AB11AB110013 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110002; };
 		AB11AB11AB11AB11AB110015 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110005; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
@@ -58,11 +58,11 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		AB11AB11AB11AB11AB110001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Handler.swift; sourceTree = "<group>"; };
-		AB11AB11AB11AB11AB110002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = open.js; sourceTree = "<group>"; };
-		AB11AB11AB11AB11AB110003 = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		AB11AB11AB11AB11AB110001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShareViewController.swift; sourceTree = "<group>"; };
+		AB11AB11AB11AB11AB110002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SharedLink.swift; sourceTree = "<group>"; };
+
 		AB11AB11AB11AB11AB110004 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-		AB11AB11AB11AB11AB110005 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BiliSafari.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		AB11AB11AB11AB11AB110005 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BiliShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -146,11 +146,11 @@
 			path = Pods;
 			sourceTree = "<group>";
 		};
-		AB11AB11AB11AB11AB110006 = {isa = PBXGroup; children = (AB11AB11AB11AB11AB110001, AB11AB11AB11AB11AB110002, AB11AB11AB11AB11AB110003, AB11AB11AB11AB11AB110004, ); path = BiliSafari; sourceTree = "<group>"; };
+		AB11AB11AB11AB11AB110006 = {isa = PBXGroup; children = (AB11AB11AB11AB11AB110001, AB11AB11AB11AB11AB110002, AB11AB11AB11AB11AB110004, ); path = BiliShare; sourceTree = "<group>"; };
 /* End PBXGroup section */
 
 /* Begin PBXContainerItemProxy section */
-		AB11AB11AB11AB11AB110025 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = AB11AB11AB11AB11AB110027; remoteInfo = BiliSafari; };
+		AB11AB11AB11AB11AB110025 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = AB11AB11AB11AB11AB110027; remoteInfo = BiliShare; };
 /* End PBXContainerItemProxy section */
 
 /* Begin PBXTargetDependency section */
@@ -183,7 +183,7 @@
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
 		};
-		AB11AB11AB11AB11AB110027 = {isa = PBXNativeTarget; buildConfigurationList = AB11AB11AB11AB11AB110028; buildPhases = (AB11AB11AB11AB11AB110021, AB11AB11AB11AB11AB110022, AB11AB11AB11AB11AB110023, ); buildRules = (); dependencies = (); name = BiliSafari; productName = BiliSafari; productReference = AB11AB11AB11AB11AB110005; productType = "com.apple.product-type.app-extension"; };
+		AB11AB11AB11AB11AB110027 = {isa = PBXNativeTarget; buildConfigurationList = AB11AB11AB11AB11AB110028; buildPhases = (AB11AB11AB11AB11AB110021, AB11AB11AB11AB11AB110022, AB11AB11AB11AB11AB110023, ); buildRules = (); dependencies = (); name = BiliShare; productName = BiliShare; productReference = AB11AB11AB11AB11AB110005; productType = "com.apple.product-type.app-extension"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -230,7 +230,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		AB11AB11AB11AB11AB110023 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB11AB11AB11AB11AB110012, AB11AB11AB11AB11AB110013, ); runOnlyForDeploymentPostprocessing = 0; };
+		AB11AB11AB11AB11AB110023 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -328,6 +328,7 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				AB11AB11AB11AB11AB110013,
 				74858FAF1ED2DC5600515810 /* AppDelegate.swift in Sources */,
 				A6C2F8E82FCB1A0000C0D3F2 /* VideoPhotoExporter.swift in Sources */,
 				A6C2F8E92FCB1A0000C0D3E1 /* SceneDelegate.swift in Sources */,
@@ -336,7 +337,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
-		AB11AB11AB11AB11AB110021 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB11AB11AB11AB11AB110011, ); runOnlyForDeploymentPostprocessing = 0; };
+		AB11AB11AB11AB11AB110021 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB11AB11AB11AB11AB110011, AB11AB11AB11AB11AB110012, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXVariantGroup section */
@@ -585,33 +586,33 @@
 		};
 		AB11AB11AB11AB11AB110031 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				INFOPLIST_FILE = BiliSafari/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.4;
+				INFOPLIST_FILE = BiliShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliSafari;
-				PRODUCT_NAME = BiliSafari;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliShare;
+				PRODUCT_NAME = BiliShare;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			}; name = Debug; };
 		AB11AB11AB11AB11AB110032 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				INFOPLIST_FILE = BiliSafari/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.4;
+				INFOPLIST_FILE = BiliShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliSafari;
-				PRODUCT_NAME = BiliSafari;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliShare;
+				PRODUCT_NAME = BiliShare;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";
 			}; name = Release; };
 		AB11AB11AB11AB11AB110033 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {
 				APPLICATION_EXTENSION_API_ONLY = YES;
-				INFOPLIST_FILE = BiliSafari/Info.plist;
-				IPHONEOS_DEPLOYMENT_TARGET = 15.4;
+				INFOPLIST_FILE = BiliShare/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 14.0;
 				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
-				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliSafari;
-				PRODUCT_NAME = BiliSafari;
+				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliShare;
+				PRODUCT_NAME = BiliShare;
 				SKIP_INSTALL = YES;
 				SWIFT_VERSION = 5.0;
 				TARGETED_DEVICE_FAMILY = "1,2";

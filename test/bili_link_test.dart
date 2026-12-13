@@ -8,7 +8,7 @@ void main() {
     queryParameters: {'url': text},
   ));
 
-  test('Safari preserves parts, timestamps, fragments and encoded parameters', () {
+  test('Sharing preserves parts, timestamps, fragments and encoded parameters', () {
     for (final url in [
       'https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=73#reply123',
       'https://m.bilibili.com/video/av123?share_source=copy%26link',

@@ -13,6 +13,7 @@ import 'package:PiliPlus/pages/home/view.dart';
 import 'package:PiliPlus/pages/main/controller.dart';
 import 'package:PiliPlus/utils/android/bindings.g.dart';
 import 'package:PiliPlus/utils/app_scheme.dart';
+import 'package:PiliPlus/utils/ios_bili_inbox.dart';
 import 'package:PiliPlus/utils/desktop/tray_controller.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
@@ -36,6 +37,7 @@ class _MainAppState extends PopScopeState<MainApp>
   final _mainController = Get.put(MainController());
   late EdgeInsets _padding;
   late ColorScheme _colorScheme;
+  final _inbox = IosBiliInbox();
   int _navEpoch = 0;
   bool _registeredVoiceOverNav = false;
   late final Worker _navWorker;
@@ -67,6 +69,7 @@ class _MainAppState extends PopScopeState<MainApp>
     }
     if (!Platform.isMacOS) {
       PiliScheme.init();
+      if (Platform.isIOS) _inbox.start();
     }
   }
 
@@ -152,6 +155,7 @@ class _MainAppState extends PopScopeState<MainApp>
     }
     removeObserverMobile(this);
     _navWorker.dispose();
+    if (Platform.isIOS) _inbox.stop();
     PiliScheme.listener?.cancel();
     GStorage.close();
     super.dispose();

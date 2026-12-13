@@ -692,6 +692,34 @@ private final class IOSTextLinkRotor {
 
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
+      case "pendingBiliLink":
+        Task { @MainActor in
+          let board = UIPasteboard.general
+          let defaults = UserDefaults.standard
+          let key = "lastCheckedBiliPasteboardChange"
+          let revision = board.changeCount
+          if let file = SharedLink.inbox,
+             let raw = try? String(contentsOf: file, encoding: .utf8),
+             let link = SharedLink.extract(raw) {
+            try? FileManager.default.removeItem(at: file)
+            defaults.set(revision, forKey: key)
+            result(["link": link, "shared": true])
+            return
+          }
+          guard defaults.object(forKey: key) as? Int != revision,
+                board.hasStrings || board.hasURLs else { result(nil); return }
+          if #available(iOS 16.0, *), !board.hasURLs,
+             !board.contains(pasteboardTypes: ["com.wentsy.bililink"]) {
+            let patterns = try? await board.detectedPatterns(for: [\.links, \.probableWebURL])
+            if patterns?.isEmpty == true { result(nil); return }
+          }
+          guard board.changeCount == revision,
+                UIApplication.shared.applicationState == .active else { result(nil); return }
+          defaults.set(revision, forKey: key)
+          guard let raw = board.string ?? board.url?.absoluteString,
+                let link = SharedLink.extract(raw) else { result(nil); return }
+          result(["link": link, "shared": false])
+        }
       case "enableEdgeReading":
         guard let self else { result(false); return }
         if #available(iOS 27.0, *) {

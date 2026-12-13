@@ -1,21 +1,11 @@
-# 在 iPhone 開啟 B 站分享連結
+# iPhone 分享與剪貼簿
 
-測試版內含 Safari 網頁延伸功能，需 iOS 15.4 以上。重簽 IPA 時保留並簽署 PlugIns/BiliSafari.appex，延伸功能的套件識別碼需以主程式的新識別碼加句點開頭。無需 App Group。
+- 在 Edge 或其他 App 使用系統分享，選 Accessibilibili。支援網址或含 B 站網址的文字。若看不到，請在分享列「更多」中尋找，並檢查簽署工具有保留 PlugIns/BiliShare.appex。
+- 若主程式和延伸功能簽署時均具備 group.com.wentsy.piliplus.a11y，最近一筆分享會寫入共用容器，切回主程式自動開啟。未配置時可選「複製 B 站連結並關閉」，切回後確認。關閉不會執行複製。
+- 也可以長按複製網址，切回主程式。iOS 可能要求允許貼上。辨識到 B 站連結才會詢問開啟，取消後同一筆不再提醒。辨識在本機進行。
+- 要從分享表單直接啟動 App，也可用捷徑接收 URL 或文字，將輸入 URL 編碼一次，接在 accessibilibili://open?url= 後交給「打開 URL」。
+- 不改變官方版對通用連結的處理。
 
-1. 安裝後到「設定 → App → Safari → 延伸功能 → 用 Accessibilibili 開啟」，啟用並允許存取 B 站網域。
-2. 從備忘錄點開分享網址。若 Safari 要求確認，選「打開」。若仍停在網頁，使用頁首的「用 Accessibilibili 開啟」連結。選「留在網頁」可移除當頁提示。
-3. 其他 App 若用自己的瀏覽器，先選「在 Safari 中打開」。若官方 App 已接手連結，Safari 延伸功能不會執行。
+## 實測
 
-## 從分享選單使用捷徑
-
-也可新增一個顯示於分享表單、接收 URL 和文字的捷徑。對「捷徑輸入」執行一次 URL 編碼，在「文字」動作輸入 `accessibilibili://open?url=` 並於其後插入編碼結果變數，最後執行「打開 URL」。每次處理一筆分享內容中的第一個支援網址。
-
-## 編譯測試版
-
-目前 `.github/workflows/build-ios.yml` 的測試分支為 `test/ios27-voiceover-fast`，推送時最後一筆提交訊息須含 `[ios-test]`。也可在 Actions 手動選擇來源分支執行 Build for iOS。
-
-## 驗證
-
-- 執行 `flutter test test/bili_link_test.dart`。確認打包後主程式內有 PlugIns/BiliSafari.appex、manifest.json、open.js。
-- 分別在完全關閉、背景執行時測試 b23.tv、bili2233.cn 和桌面與手機版影片網址。確認分 P、時間戳、直播、番劇、動態和個人空間。未識別頁面使用內建網頁，短網址仍需網路。
-- 確認 VoiceOver 可連結轉輪找到頁首連結，返回 Safari 不會無限重開。登入與付款頁面不應自動轉送。
+冷啟動、首頁及影片頁各測一次。測試 b23.tv、bili2233.cn、含標題的文字、含分 P 和時間戳的長網址、非 B 站網址、拒絕貼上和取消後再切回。確認 VoiceOver 可操作複製、關閉、取消和開啟。
