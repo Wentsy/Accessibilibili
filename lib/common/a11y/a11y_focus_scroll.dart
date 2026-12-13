@@ -7,6 +7,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
 
 bool _edgeReading = false;
+bool get useWindowedReplyList => _edgeReading;
 int _focusGeneration = 0;
 final _lastCenter = Expando<double>();
 
@@ -180,7 +181,7 @@ void _onFocus(SemanticsActionEvent event) {
 int? _focusedNode;
 
 // Inspect only on explicit copy, never during normal swipe navigation.
-String replyNeighborStatus() {
+String replyNeighborStatus({ValueChanged<String>? onNext}) {
   final id = _focusedNode;
   if (id == null) return '無目前焦點';
   for (final view in WidgetsBinding.instance.renderViews) {
@@ -214,6 +215,7 @@ String replyNeighborStatus() {
     if (next == null && group.parent != null) inspect(group.parent!);
     final match = next;
     if (match == null) return '鄰近群組未找到下一則';
+    onNext?.call(match.identifier);
     return '下一則 ${match.flagsCollection.isHidden || match.isInvisible ? "隱藏" : "可見"} '
         '${match.parent == group ? "同群組" : "跨群組"} 高度 ${match.rect.height.round()}\n'
         '後三則可見高度 ${visibleHeights[1] ?? 0}/${visibleHeights[2] ?? 0}/${visibleHeights[3] ?? 0}';

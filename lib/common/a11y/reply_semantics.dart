@@ -1,3 +1,4 @@
+import 'ios_accessibility_actions.dart' show iosReplyNeighborStatus;
 import 'reply_reading_layout.dart';
 import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'reply_reading_trace.dart';
@@ -168,8 +169,14 @@ class ReplyA11ySemantics extends StatelessWidget {
               final position = Scrollable.maybeOf(context)?.position;
               if (position == null) return;
               try {
+                final report = ReplyReadingTrace.of(position).report(position);
+                String? next;
+                final status = replyNeighborStatus(onNext: (id) => next = id);
+                final native = next == null
+                    ? '無下一則可比對'
+                    : await iosReplyNeighborStatus(identifier, next!);
                 await Clipboard.setData(ClipboardData(
-                  text: '${ReplyReadingTrace.of(position).report(position)}\n排版 精簡\n${replyNeighborStatus()}',
+                  text: '$report\n排版 精簡\n$status\niOS $native',
                 ));
                 a11yActionFeedback(message: '已複製朗讀診斷');
               } catch (_) {

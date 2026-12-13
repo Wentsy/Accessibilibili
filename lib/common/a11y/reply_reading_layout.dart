@@ -1,3 +1,4 @@
+import 'package:flutter/rendering.dart' show RenderSliverList;
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/material.dart';
 
@@ -43,4 +44,54 @@ class ReplyReadingSequence extends StatelessWidget {
     sortKey: const OrdinalSortKey(2),
     sliver: SliverMainAxisGroup(slivers: slivers),
   );
+}
+
+/// Network pages do not participate in layout. Keep one semantics node per
+/// reply, without adding an IndexedSemantics wrapper around each row.
+class WindowedReplyList extends StatelessWidget {
+  const WindowedReplyList({
+    super.key,
+    required this.rows,
+    required this.itemBuilder,
+    this.findChildIndexCallback,
+    required this.footer,
+  });
+  final int rows;
+  final IndexedWidgetBuilder itemBuilder;
+  final int? Function(Key)? findChildIndexCallback;
+  final Widget footer;
+
+  @override
+  Widget build(BuildContext context) => ReplyReadingSequence(
+    slivers: [
+      _ReplyRows(
+        itemCount: rows,
+        itemBuilder: itemBuilder,
+        findChildIndexCallback: findChildIndexCallback,
+      ),
+      SliverToBoxAdapter(child: footer),
+    ],
+  );
+}
+
+// When an append changes only offscreen rows, the visible children can keep
+// their exact sizes. Refresh the extent without replacing the focused sliver.
+class _ReplyRows extends SliverList {
+  _ReplyRows({
+    required int itemCount,
+    required IndexedWidgetBuilder itemBuilder,
+    required int? Function(Key)? findChildIndexCallback,
+  }) : super.builder(
+         itemCount: itemCount,
+         itemBuilder: itemBuilder,
+         findChildIndexCallback: findChildIndexCallback,
+         addSemanticIndexes: false,
+         addAutomaticKeepAlives: false,
+       );
+
+  @override
+  void updateRenderObject(BuildContext context, RenderSliverList renderObject) {
+    super.updateRenderObject(context, renderObject);
+    renderObject.markNeedsLayout();
+  }
 }

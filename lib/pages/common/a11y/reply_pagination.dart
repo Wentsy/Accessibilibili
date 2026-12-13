@@ -2,7 +2,7 @@ import 'package:PiliPlus/common/a11y/reply_reading_layout.dart';
 import 'package:PiliPlus/common/a11y/reply_reading_trace.dart';
 import 'dart:async' show scheduleMicrotask;
 import 'package:PiliPlus/common/a11y/reply_batch_cache.dart';
-import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show resumeReplyReading, voiceOverCacheExtent;
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show resumeReplyReading, voiceOverCacheExtent, useWindowedReplyList;
 import 'package:PiliPlus/common/a11y/ios_accessibility_actions.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 import 'package:PiliPlus/pages/common/reply_controller.dart';
@@ -162,7 +162,7 @@ bool useIosReplyReading(BuildContext context) =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS &&
     MediaQuery.accessibleNavigationOf(context);
 
-/// Keep loaded rows mounted while VoiceOver traverses the list. Network
+/// Keep nearby rows mounted while VoiceOver traverses the list. Network
 /// pagination is driven by focus/scroll progress, never by building the footer.
 class ReplyReadingSliver extends StatefulWidget {
   const ReplyReadingSliver({
@@ -232,6 +232,14 @@ class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
           ModalRoute.of(context)?.isCurrent != false && useIosReplyReading(context));
     });
     final footer = widget.itemCount - 1;
+    if (useWindowedReplyList) {
+      return WindowedReplyList(
+        rows: footer,
+        itemBuilder: widget.itemBuilder,
+        findChildIndexCallback: widget.findChildIndexCallback,
+        footer: widget.itemBuilder(context, footer),
+      );
+    }
     return ReplyReadingSequence(
       slivers: [
         ..._cache.build(

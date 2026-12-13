@@ -56,3 +56,13 @@ void voiceOverPageEdge(bool forward, void Function()? action) {
       : null);
   action?.call();
 }
+
+Future<String> iosReplyNeighborStatus(String current, String next) async {
+  try {
+    return await _accessibilityChannel.invokeMethod<String>(
+      'replyNeighborStatus', [current, next],
+    ).timeout(const Duration(milliseconds: 500)) ?? '無資料';
+  } catch (_) {
+    return '無法讀取';
+  }
+}

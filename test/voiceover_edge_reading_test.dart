@@ -498,7 +498,7 @@ void main() {
   );
 
   testWidgets(
-    '6131 stop at 39: expose three successors and preserve reverse order',
+    '6132 stop at 39: append without page containers and preserve reverse order',
     (tester) async {
       Finder row(int i) => find.byKey(ValueKey(i), skipOffstage: false);
       Future<void> showPages(int count) async {
@@ -518,42 +518,27 @@ void main() {
                     controller: controller,
                     slivers: [
                       const SliverToBoxAdapter(child: SizedBox(height: 40)),
-                      ReplyReadingSequence(
-                        slivers: [
-                          for (final (start, end) in [
-                            (1, 19),
-                            (20, 39),
-                            (40, 58),
-                            (59, 70),
-                          ].take(count))
-                            SliverToBoxAdapter(
-                              key: ValueKey('batch$start'),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  for (var i = start; i <= end; i++)
-                                    Builder(
-                                      builder: (context) => Semantics(
-                                        key: ValueKey(i),
-                                        container: true,
-                                        label: 'Reply $i',
-                                        identifier: 'a11y-list-reply|1|$i',
-                                        sortKey: OrdinalSortKey(i.toDouble()),
-                                        onDidGainAccessibilityFocus: () =>
-                                            a11yEnsureVisible(
-                                              context,
-                                              readingReply: true,
-                                            ),
-                                        child: const SizedBox(height: 64),
-                                      ),
-                                    ),
-                                ],
-                              ),
+                      WindowedReplyList(
+                        rows: count == 3 ? 58 : 74,
+                        footer: const SizedBox(height: 159),
+                        itemBuilder: (_, index) {
+                          final i = index + 1;
+                          return Builder(
+                            builder: (context) => Semantics(
+                              key: ValueKey(i),
+                              container: true,
+                              label: 'Reply $i',
+                              identifier: 'a11y-list-reply|1|$i',
+                              sortKey: OrdinalSortKey(i.toDouble()),
+                              onDidGainAccessibilityFocus: () =>
+                                  a11yEnsureVisible(
+                                    context,
+                                    readingReply: true,
+                                  ),
+                              child: const SizedBox(height: 64),
                             ),
-                          const SliverToBoxAdapter(
-                            child: SizedBox(height: 159),
-                          ),
-                        ],
+                          );
+                        },
                       ),
                     ],
                   ),
@@ -573,7 +558,7 @@ void main() {
       final id = tester.getSemantics(row(37)).id;
       await showPages(4);
       expect(tester.getSemantics(row(37)).id, id);
-      expect(controller.position.maxScrollExtent, 4332);
+      expect(controller.position.maxScrollExtent, 4588);
       var firstPass = true;
       for (final i in [38, 39, 40, 39, 38, 39, 40, 41]) {
         final node = tester.getSemantics(row(i));
@@ -582,8 +567,16 @@ void main() {
         await tester.pumpAndSettle();
         if (i == 39) {
           if (firstPass) {
+            expect(controller.position.maxScrollExtent, 4588);
             expect(controller.offset, closeTo(2397, 0.5));
-            expect(replyNeighborStatus(), contains('後三則可見高度 64/64/64'));
+            String? expected;
+            final status = replyNeighborStatus(
+              onNext: (value) => expected = value,
+            );
+            expect(status, contains('後三則可見高度 64/64/64'));
+            expect(expected, 'a11y-list-reply|1|40');
+            expect(status, isNot(contains('a11y-list-reply')));
+            expect(row(74), findsNothing);
           }
           firstPass = false;
           final current = tester.getSemantics(row(39));
@@ -596,6 +589,14 @@ void main() {
           expect(replyNeighborStatus(), contains('可見 同群組 高度 64'));
         }
       }
+      for (var i = 42; i <= 74; i++) {
+        expect(tester.getSemantics(row(i)).flagsCollection.isHidden, isFalse);
+        focus(tester, i);
+        await tester.pumpAndSettle();
+      }
+      // The remaining 15 points are part of the footer, not another reply.
+      expect(controller.position.extentAfter, 15);
+      expect(tester.getSemantics(row(74)).rect.height, 64);
     },
   );
 
