@@ -13,7 +13,7 @@ abstract final class BiliLink {
       (isLong(uri.host) || isShort(uri.host));
 
   static final _url = RegExp(
-    r'''https?://[^\s<>"'，。！？、【】（）「」]+''',
+    r'''https?://[^\s<>"'，。！？、【】（）「」\[\]()]+''',
     caseSensitive: false,
   );
 
@@ -25,9 +25,17 @@ abstract final class BiliLink {
       return null;
     }
     try {
-      final text = wrapper.queryParameters['url']?.trim();
+      return fromText(wrapper.queryParameters['url']);
+    } on FormatException {
+      return null;
+    }
+  }
+
+  static Uri? fromText(String? input) {
+    try {
+      final text = input?.trim().replaceAll(r'\&', '&').replaceAll(r'\_', '_');
       if (text == null || text.length > 16384) return null;
-      if (!text.contains(RegExp(r'\s'))) {
+      if (!text.contains(RegExp(r'[\s【】「」，。]'))) {
         final exact = Uri.tryParse(text);
         if (exact != null && allowed(exact)) return exact.replace(scheme: 'https');
       }

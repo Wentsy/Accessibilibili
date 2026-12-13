@@ -2,6 +2,15 @@ import 'package:PiliPlus/utils/bili_link.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('WeChat text, titles, escaped query separators and card without URL', () {
+    const url = 'https://m.bilibili.com/video/BV1nZGA65EYA?p=2&t=73';
+    expect(BiliLink.fromText('【分享】影片\n$url，快看看'), Uri.parse(url));
+    expect(BiliLink.fromText(url.replaceAll('&', r'\&')), Uri.parse(url));
+    expect(BiliLink.fromText('【影片】https://b23.tv/AbC'), Uri.parse('https://b23.tv/AbC'));
+    expect(BiliLink.fromText('微信分享卡片'), isNull);
+    expect(BiliLink.fromText('https://b23.tv.example.org/test'), isNull);
+  });
+
   Uri? open(String text) => BiliLink.unwrap(Uri(
     scheme: 'accessibilibili',
     host: 'open',

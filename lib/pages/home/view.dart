@@ -1,3 +1,5 @@
+import 'dart:io' show Platform;
+import 'package:PiliPlus/utils/ios_bili_inbox.dart';
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:ui' show SemanticsRole;
 import 'package:PiliPlus/common/style.dart';
@@ -183,6 +185,7 @@ class _HomePageState extends CommonPageState<HomePage>
     final child = Row(
       children: [
         searchBar(),
+        if (Platform.isIOS) const BiliPasteButton(),
         const SizedBox(width: 4),
         msgBadge(_mainController),
         const SizedBox(width: 8),

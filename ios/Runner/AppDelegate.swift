@@ -692,16 +692,11 @@ private final class IOSTextLinkRotor {
 
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
-      case "handledBiliLink":
-        if let revision = call.arguments as? Int {
-          UserDefaults.standard.set(revision, forKey: "handledBiliLinkRevisionV2")
-        }
-        result(nil)
       case "pendingBiliLink":
         Task { @MainActor in
           let board = UIPasteboard.general
           let defaults = UserDefaults.standard
-          let key = "handledBiliLinkRevisionV2"
+          let key = "handledBiliLinkRevisionV3"
           let revision = board.changeCount
           if let file = SharedLink.inbox,
              let raw = try? String(contentsOf: file, encoding: .utf8),
@@ -722,16 +717,20 @@ private final class IOSTextLinkRotor {
                 UIApplication.shared.applicationState == .active else { result(["retry": true]); return }
           // Browsers can provide the page title and URL as separate representations.
           // Never send unrelated clipboard text across the Flutter bridge.
-          var link: String?
-          if board.hasURLs {
-            link = board.urls?.lazy.compactMap { SharedLink.extract($0.absoluteString) }.first
+          var link = board.string.flatMap(SharedLink.extract)
+          if link == nil && board.hasURLs {
+            link = board.url.flatMap { SharedLink.extract($0.absoluteString) }
           }
           if link == nil && board.hasStrings {
             link = board.strings?.lazy.compactMap { SharedLink.extract($0) }.first
           }
-          guard let link = link, board.changeCount == revision else { result(nil); return }
-          // Acknowledge only after the user has seen the confirmation.
-          result(["link": link, "shared": false, "revision": revision])
+          if link == nil && board.hasURLs {
+            link = board.urls?.lazy.compactMap { SharedLink.extract($0.absoluteString) }.first
+          }
+          guard let link = link else { result(nil); return }
+          // Permission prompts may refresh the pasteboard. Keep the validated
+          // snapshot, and acknowledge only its original revision.
+          Self.confirmBiliLink(link, revision: revision, key: key, result: result)
         }
       case "enableEdgeReading":
         guard let self else { result(false); return }
@@ -791,6 +790,38 @@ private final class IOSTextLinkRotor {
       return
     }
     accessibilityChannel?.invokeMethod("readingFocus", arguments: uid)
+  }
+
+  @MainActor
+  private static func confirmBiliLink(_ link: String, revision: Int, key: String,
+                                      result: @escaping FlutterResult, attempt: Int = 0) {
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+      let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .first { $0.activationState == .foregroundActive }
+      guard UIApplication.shared.applicationState == .active,
+            let root = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController,
+            root.viewIfLoaded?.window != nil, root.presentedViewController == nil,
+            root.transitionCoordinator == nil else {
+        if attempt < 19 {
+          Self.confirmBiliLink(link, revision: revision, key: key, result: result, attempt: attempt + 1)
+        } else {
+          result(nil)
+        }
+        return
+      }
+      let url = URL(string: link)
+      let alert = UIAlertController(title: "開啟剪貼簿中的 B 站連結？",
+        message: (url?.host ?? "") + (url?.path ?? ""), preferredStyle: .alert)
+      alert.addAction(UIAlertAction(title: "取消", style: .cancel) { _ in
+        UserDefaults.standard.set(revision, forKey: key)
+        result(nil)
+      })
+      alert.addAction(UIAlertAction(title: "開啟", style: .default) { _ in
+        UserDefaults.standard.set(revision, forKey: key)
+        result(["link": link, "confirmed": true])
+      })
+      root.present(alert, animated: true)
+    }
   }
 
   override func accessibilityPerformMagicTap() -> Bool {

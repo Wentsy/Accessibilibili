@@ -77,35 +77,12 @@ class IosBiliInbox with WidgetsBindingObserver {
       _pending = data;
       await Future<void>.delayed(const Duration(milliseconds: 250));
       if (!_active || !_ready()) return;
-      final context = Get.key.currentState!.overlay!.context;
       _pending = null;
       final link = data['link'];
       if (link is! String) return;
       final uri = Uri.tryParse(link);
       if (uri == null || !BiliLink.allowed(uri)) return;
-      if (data['shared'] != true) {
-        final open = await showDialog<bool>(
-          context: context,
-          builder: (dialog) => AlertDialog(
-            title: const Text('開啟剪貼簿中的 B 站連結？'),
-            content: Text('${uri.host}${uri.path}', maxLines: 3, overflow: TextOverflow.ellipsis),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, false),
-                child: const Text('取消'),
-              ),
-              TextButton(
-                onPressed: () => Navigator.pop(dialog, true),
-                child: const Text('開啟'),
-              ),
-            ],
-          ),
-        );
-        if (data['revision'] is int) {
-          await _channel.invokeMethod<void>('handledBiliLink', data['revision']);
-        }
-        if (open != true || !_active) return;
-      }
+      if (data['shared'] != true && data['confirmed'] != true) return;
       await PiliScheme.routePush(uri.replace(scheme: 'https'));
     } on PlatformException {
       // Clipboard access may be restricted.
@@ -113,4 +90,91 @@ class IosBiliInbox with WidgetsBindingObserver {
       _busy = false;
     }
   }
+}
+
+class BiliPasteButton extends StatelessWidget {
+  const BiliPasteButton({super.key});
+
+  @override
+  Widget build(BuildContext context) => IconButton(
+    tooltip: '貼上 B 站連結',
+    icon: const Icon(Icons.content_paste),
+    onPressed: () async {
+      final uri = await showDialog<Uri>(
+        context: context,
+        builder: (_) => const _PasteLinkDialog(),
+      );
+      if (uri != null) await PiliScheme.routePush(uri);
+    },
+  );
+}
+
+class _PasteLinkDialog extends StatefulWidget {
+  const _PasteLinkDialog();
+
+  @override
+  State<_PasteLinkDialog> createState() => _PasteLinkDialogState();
+}
+
+class _PasteLinkDialogState extends State<_PasteLinkDialog> {
+  final _text = TextEditingController();
+  String? _error;
+
+  @override
+  void dispose() {
+    _text.dispose();
+    super.dispose();
+  }
+
+  void _open() {
+    final uri = BiliLink.fromText(_text.text);
+    if (uri != null) {
+      Navigator.pop(context, uri);
+      return;
+    }
+    setState(() {
+      _error = '找不到 B 站網址，請在微信選「複製連結」再貼上。';
+    });
+  }
+
+  Future<void> _paste() async {
+    String? value;
+    try {
+      value = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } on PlatformException {
+      value = null;
+    }
+    if (!mounted) return;
+    if (value == null || value.trim().isEmpty) {
+      setState(() => _error = '未讀到文字，請檢查貼上權限，或在輸入框手動貼上。');
+      return;
+    }
+    _text.text = value;
+    _open();
+  }
+
+  @override
+  Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
+    title: const Text('貼上 B 站連結'),
+    content: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        TextField(
+          controller: _text,
+          decoration: const InputDecoration(labelText: '網址或含連結的分享文字'),
+          autocorrect: false,
+          enableSuggestions: false,
+          onSubmitted: (_) => _open(),
+        ),
+        if (_error != null)
+          Semantics(liveRegion: true, child: Text(_error!)),
+      ],
+    ),
+    actions: [
+      TextButton(onPressed: () => Navigator.pop(context), child: const Text('取消')),
+      TextButton(onPressed: _paste, child: const Text('從剪貼簿貼上並開啟')),
+      TextButton(onPressed: _open, child: const Text('開啟輸入的網址')),
+    ],
+  );
 }
