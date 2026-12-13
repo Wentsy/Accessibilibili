@@ -26,6 +26,7 @@ void setVoiceOverEdgeReading(bool enabled) {
   _queuedCheck = null;
   _queuedContext = null;
   _focusedNode = null;
+  _clearExploration();
   _edgeReading = enabled;
   _focusGeneration++;
   if (enabled) {
@@ -59,7 +60,7 @@ void checkNativeReplyFocus(int id) {
     if (owner == null || node == null || !node.attached ||
         !node.identifier.startsWith('a11y-list-reply|') ||
         !node.getSemanticsData().hasAction(SemanticsAction.didGainAccessibilityFocus)) return;
-    _focusedNode = id;
+    _recordFocus(id);
     owner.performAction(id, SemanticsAction.didGainAccessibilityFocus);
     return;
   }
@@ -139,7 +140,7 @@ void _onFocus(SemanticsActionEvent event) {
     return;
   }
   if (event.type != SemanticsAction.didGainAccessibilityFocus) return;
-  _focusedNode = event.nodeId;
+  _recordFocus(event.nodeId);
   final generation = ++_focusGeneration;
   final binding = WidgetsBinding.instance;
   _afterFocus(() {
@@ -176,6 +177,28 @@ void _onFocus(SemanticsActionEvent event) {
 }
 
 int? _focusedNode;
+int? _exploredNode;
+Timer? _explorationTimeout;
+
+void _clearExploration() {
+  _explorationTimeout?.cancel();
+  _explorationTimeout = null;
+  _exploredNode = null;
+}
+
+// UIKit hit-testing and Flutter focus arrive on separate channels. Match
+// only the touched node, and expire unused hits (including cancelled touches).
+void noteExploredNode(int id) {
+  if (!_edgeReading) return;
+  _clearExploration();
+  _exploredNode = id;
+  _explorationTimeout = Timer(const Duration(milliseconds: 300), _clearExploration);
+}
+
+void _recordFocus(int id) {
+  if (_exploredNode != null && _exploredNode != id) _clearExploration();
+  _focusedNode = id;
+}
 
 // Keep the adjacent row exposed before VoiceOver runs out of visible nodes.
 // Compare content coordinates so our own jump does not reverse the direction.
@@ -200,6 +223,12 @@ void _revealNeighbor(
   final center = rect.center.dy + sign * position.pixels;
   final previous = _lastCenter[position];
   _lastCenter[position] = center;
+  // Keep the direction baseline for the next swipe, but do not pull a
+  // visible row out from under an exploring finger, even at either edge.
+  if (_exploredNode != null && _exploredNode == _focusedNode &&
+      rect.bottom > 0 && rect.top < height) {
+    return;
+  }
   final movement = previous == null
       ? rect.center.dy - height / 2
       : center - previous;

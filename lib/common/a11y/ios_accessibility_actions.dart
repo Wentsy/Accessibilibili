@@ -14,7 +14,9 @@ Future<void> initIosAccessibilityActions() async {
   if (!Platform.isIOS) return;
 
   _accessibilityChannel.setMethodCallHandler((call) async {
-    if (call.method == 'readingFocus' && call.arguments is int) {
+    if (call.method == 'exploredNode' && call.arguments is int) {
+      noteExploredNode(call.arguments as int);
+    } else if (call.method == 'readingFocus' && call.arguments is int) {
       voiceOverNativeFocus(call.arguments as int);
     } else if (call.method == 'replyFocusCheck' && call.arguments is int) {
       checkNativeReplyFocus(call.arguments as int);

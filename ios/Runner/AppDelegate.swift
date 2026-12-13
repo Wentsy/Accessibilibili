@@ -695,6 +695,7 @@ private final class IOSTextLinkRotor {
       case "enableEdgeReading":
         guard let self else { result(false); return }
         if #available(iOS 27.0, *) {
+          VoiceOverTouchTarget.channel = self.accessibilityChannel
           NotificationCenter.default.removeObserver(
             self, name: UIAccessibility.elementFocusedNotification, object: nil
           )

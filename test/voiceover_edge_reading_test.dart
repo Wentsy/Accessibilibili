@@ -795,6 +795,52 @@ void main() {
     );
   }
 
+  for (final explicit in [true, false]) {
+    for (final top in [true, false]) {
+      testWidgets(
+        'exploration holds edge, next swipe advances: top=$top explicit=$explicit',
+        (tester) async {
+          await show(tester, explicit: explicit, readingReply: explicit);
+          controller.jumpTo(450);
+          await tester.pumpAndSettle();
+          final edge = top ? 5 : 7;
+          noteExploredNode(tester.getSemantics(find.byKey(ValueKey(edge))).id);
+          focus(tester, edge);
+          await tester.pumpAndSettle();
+          expect(controller.offset, 450);
+          focus(tester, top ? 4 : 8);
+          await tester.pumpAndSettle();
+          expect(controller.offset, top ? lessThan(450) : greaterThan(450));
+        },
+      );
+    }
+  }
+  testWidgets('unused direct hit expires before a later swipe', (tester) async {
+    await show(tester);
+    noteExploredNode(tester.getSemantics(find.byKey(const ValueKey(3))).id);
+    await tester.pump(const Duration(milliseconds: 350));
+    focus(tester, 3);
+    await tester.pumpAndSettle();
+    expect(controller.offset, 184);
+  });
+
+  testWidgets(
+    'touch exploration can move from bottom to top without scrolling',
+    (tester) async {
+      await show(tester, readingReply: true);
+      controller.jumpTo(450);
+      await tester.pumpAndSettle();
+      for (final i in [8, 7, 6, 5, 4, 5, 6, 7, 8]) {
+        noteExploredNode(tester.getSemantics(find.byKey(ValueKey(i))).id);
+        focus(tester, i);
+        await tester.pumpAndSettle();
+        expect(controller.offset, 450);
+      }
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(controller.offset, 450);
+    },
+  );
+
   testWidgets('middle row focus does not request a rendering frame', (
     tester,
   ) async {

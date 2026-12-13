@@ -2,6 +2,29 @@ import Flutter
 import ObjectiveC.runtime
 import UIKit
 
+// Forward only the Flutter node hit by exploration, never a coordinate,
+// label or a global "stop scrolling" signal. Both hit-test paths can report
+// the same element on the same pass.
+enum VoiceOverTouchTarget {
+  static weak var channel: FlutterMethodChannel?
+  private static weak var last: NSObject?
+  private static var sentAt: TimeInterval = 0
+
+  static func note(_ result: AnyObject?) {
+    guard Thread.isMainThread, let channel,
+          let element = result as? NSObject,
+          let semantics = NSClassFromString("SemanticsObject"),
+          element.isKind(of: semantics),
+          element.responds(to: NSSelectorFromString("uid")) else { return }
+    let now = ProcessInfo.processInfo.systemUptime
+    if last === element && now - sentAt < 0.08 { return }
+    guard let uid = element.value(forKey: "uid") as? NSNumber else { return }
+    last = element
+    sentAt = now
+    channel.invokeMethod("exploredNode", arguments: uid)
+  }
+}
+
 private final class VoiceOverComposerTouchProxy: UIAccessibilityElement {
   weak var target: UIAccessibilityElement?
 
@@ -131,7 +154,9 @@ private enum VoiceOverComposerTouchBridge {
         return proxy
       }
 
-      return original(object, selector, point, event)
+      let result = original(object, selector, point, event)
+      VoiceOverTouchTarget.note(result)
+      return result
     }
 
     // Both classes inherit this selector in Flutter 3.47.1. In particular,
