@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_return_focus.dart';
 import 'package:PiliPlus/common/a11y/reply_batch_cache.dart' show replyIndexLookup;
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverReplyCacheExtent;
 import 'package:flutter/semantics.dart';
@@ -328,6 +329,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
   }
 
   void replyReply(ReplyInfo replyItem, int? id) {
+    final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
     hideFab();
     final oid = replyItem.oid.toInt();
     final rpid = replyItem.id.toInt();
@@ -337,6 +339,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
           maxHeight: MediaQuery.sizeOf(context).height,
         ),
       (context) => VideoReplyReplyPanel(
+        restoreFocus: restore,
         videoController: _videoReplyController.videoCtr,
         id: id,
         oid: oid,

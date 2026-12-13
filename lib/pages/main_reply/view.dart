@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_return_focus.dart';
 import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart' show ReplySortHeader;
 import 'package:PiliPlus/common/skeleton/video_reply.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
@@ -212,6 +213,7 @@ class _MainReplyPageState extends State<MainReplyPage>
   }
 
   void replyReply(ReplyInfo replyItem, int? id) {
+    final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
     Get.to(
       SimpleScaffold(
         appBar: AppBar(
@@ -224,6 +226,7 @@ class _MainReplyPageState extends State<MainReplyPage>
         ),
         body: ViewSafeArea(
           child: VideoReplyReplyPanel(
+            restoreFocus: restore,
             enableSlide: false,
             id: id,
             oid: replyItem.oid.toInt(),

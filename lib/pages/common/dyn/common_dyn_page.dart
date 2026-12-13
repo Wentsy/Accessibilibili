@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_return_focus.dart';
 import 'package:PiliPlus/common/a11y/reply_batch_cache.dart' show replyIndexLookup;
 import 'package:PiliPlus/common/skeleton/video_reply.dart';
 import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart';
@@ -315,11 +316,13 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
   }
 
   void replyReply(BuildContext context, ReplyInfo replyItem, int? id) {
+    final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
     Widget replyReplyPage({bool showBackBtn = true}) {
       final child = ViewSafeArea(
         left: showBackBtn,
         right: showBackBtn,
         child: VideoReplyReplyPanel(
+          restoreFocus: restore,
           enableSlide: false,
           id: id,
           oid: replyItem.oid.toInt(),

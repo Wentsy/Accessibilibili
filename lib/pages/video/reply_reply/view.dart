@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_return_focus.dart';
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverReplyCacheExtent;
 import 'package:PiliPlus/pages/video/controller.dart';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb, TargetPlatform;
@@ -41,6 +42,7 @@ class VideoReplyReplyPanel extends CommonSlidePage {
     required this.oid,
     required this.rpid,
     this.dialog,
+    this.restoreFocus,
     this.firstFloor,
     required this.isVideoDetail,
     required this.replyType,
@@ -52,6 +54,7 @@ class VideoReplyReplyPanel extends CommonSlidePage {
   final int oid;
   final int rpid;
   final int? dialog;
+  final VoidCallback? restoreFocus;
   final ReplyInfo? firstFloor;
   final bool isVideoDetail;
   final int replyType;
@@ -139,6 +142,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
 
   @override
   void dispose() {
+    widget.restoreFocus?.call();
     Get.delete<VideoReplyReplyController>(tag: _tag);
     super.dispose();
   }
@@ -508,21 +512,25 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
       onReply: (replyItem) => _controller.onReply(replyItem, index: index),
       onDelete: (item, subIndex) => _controller.onRemove(index, item, null),
       upMid: _controller.upMid,
-      showDialogue: () => MiniScaffold.of(context).showBottomSheet(
-        constraints: BoxConstraints(
-          minHeight: MediaQuery.sizeOf(context).height,
-          maxHeight: MediaQuery.sizeOf(context).height,
-        ),
-        (context) => VideoReplyReplyPanel(
-          videoController: widget.videoController,
-          oid: replyItem.oid.toInt(),
-          rpid: replyItem.root.toInt(),
-          dialog: replyItem.dialog.toInt(),
-          replyType: widget.replyType,
-          isVideoDetail: true,
-          isNested: widget.isNested,
-        ),
-      ),
+      showDialogue: () {
+        final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
+        MiniScaffold.of(context).showBottomSheet(
+          constraints: BoxConstraints(
+            minHeight: MediaQuery.sizeOf(context).height,
+            maxHeight: MediaQuery.sizeOf(context).height,
+          ),
+          (context) => VideoReplyReplyPanel(
+            restoreFocus: restore,
+            videoController: widget.videoController,
+            oid: replyItem.oid.toInt(),
+            rpid: replyItem.root.toInt(),
+            dialog: replyItem.dialog.toInt(),
+            replyType: widget.replyType,
+            isVideoDetail: true,
+            isNested: widget.isNested,
+          ),
+        );
+      },
       jumpToDialogue: () {
         if (!_controller.setIndexById(replyItem.parent)) {
           SmartDialog.showToast('评论可能已被删除');

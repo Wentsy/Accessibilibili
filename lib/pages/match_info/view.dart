@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_return_focus.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart';
 import 'package:PiliPlus/common/widgets/image/network_img_layer.dart';
@@ -80,6 +81,7 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
 
   @override
   void replyReply(BuildContext context, ReplyInfo replyItem, int? id) {
+    final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
     Get.to(
       SimpleScaffold(
         appBar: AppBar(
@@ -92,6 +94,7 @@ class _MatchInfoPageState extends CommonDynPageState<MatchInfoPage> {
         ),
         body: ViewSafeArea(
           child: VideoReplyReplyPanel(
+            restoreFocus: restore,
             enableSlide: false,
             id: id,
             oid: replyItem.oid.toInt(),

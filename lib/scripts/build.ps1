@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the swipe recovery fix above the 6138 import build.
-    $versionCode = [Math]::Max($versionCode, 6139)
+    # Keep the reply focus restoration above the 6139 import build.
+    $versionCode = [Math]::Max($versionCode, 6140)
 
     $commitHash = (git rev-parse HEAD).Trim()
 
