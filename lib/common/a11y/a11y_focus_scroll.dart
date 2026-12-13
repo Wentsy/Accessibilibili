@@ -1,7 +1,5 @@
 import 'dart:async';
 
-import 'reply_reading_trace.dart';
-
 import 'package:flutter/scheduler.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/material.dart';
@@ -49,8 +47,6 @@ SemanticsTag? voiceOverViewportTag(BuildContext context) =>
 
 // UIKit confirmed the reply is still focused. Only replay a missing Dart
 // callback, never request a UIKit focus change or a page announcement.
-bool _nativeReplyRecovery = false;
-
 void checkNativeReplyFocus(int id) {
   if (!_edgeReading || _focusedNode == id) return;
   final binding = WidgetsBinding.instance;
@@ -64,12 +60,7 @@ void checkNativeReplyFocus(int id) {
         !node.identifier.startsWith('a11y-list-reply|') ||
         !node.getSemanticsData().hasAction(SemanticsAction.didGainAccessibilityFocus)) return;
     _focusedNode = id;
-    _nativeReplyRecovery = true;
-    try {
-      owner.performAction(id, SemanticsAction.didGainAccessibilityFocus);
-    } finally {
-      _nativeReplyRecovery = false;
-    }
+    owner.performAction(id, SemanticsAction.didGainAccessibilityFocus);
     return;
   }
 }
@@ -186,56 +177,6 @@ void _onFocus(SemanticsActionEvent event) {
 
 int? _focusedNode;
 
-// Inspect only on explicit copy, never during normal swipe navigation.
-String replyNeighborStatus({ValueChanged<String>? onNext}) {
-  final id = _focusedNode;
-  if (id == null) return '無目前焦點';
-  for (final view in WidgetsBinding.instance.renderViews) {
-    if (view.flutterView != WidgetsBinding.instance.platformDispatcher.implicitView) continue;
-    final row = view.owner?.semanticsOwner?.getSemanticsNode(id);
-    if (row == null || !row.identifier.startsWith('a11y-list-reply|')) continue;
-    final key = row.sortKey;
-    if (key is! OrdinalSortKey) return '無排序資料';
-    final group = row.parent;
-    if (group == null) break;
-    var first = key.order;
-    var last = key.order;
-    final visibleHeights = <int, int>{};
-    SemanticsNode? next;
-    void inspect(SemanticsNode node) {
-      final order = node.sortKey;
-      if (order is OrdinalSortKey &&
-          node.identifier.startsWith('a11y-list-reply|')) {
-        if (node.parent == group) {
-          if (order.order < first) first = order.order;
-          if (order.order > last) last = order.order;
-        }
-        final delta = order.order - key.order;
-        if (delta == 1) next = node;
-        if (delta >= 1 && delta <= 3 && delta == delta.round() &&
-            !node.flagsCollection.isHidden && !node.isInvisible) {
-          visibleHeights[delta.toInt()] = node.rect.height.round();
-        }
-        return;
-      }
-      node.visitChildren((child) {
-        inspect(child);
-        return true;
-      });
-    }
-    inspect(group);
-    if (next == null && group.parent != null) inspect(group.parent!);
-    final match = next;
-    final range = '同群組序位 ${first.round()} 至 ${last.round()}';
-    if (match == null) return '鄰近群組未找到下一則\n$range';
-    onNext?.call(match.identifier);
-    return '下一則 ${match.flagsCollection.isHidden || match.isInvisible ? "隱藏" : "可見"} '
-        '${match.parent == group ? "同群組" : "跨群組"} 高度 ${match.rect.height.round()}\n'
-        '後三則可見高度 ${visibleHeights[1] ?? 0}/${visibleHeights[2] ?? 0}/${visibleHeights[3] ?? 0}\n$range';
-  }
-  return '未找到評論焦點';
-}
-
 // Keep the adjacent row exposed before VoiceOver runs out of visible nodes.
 // Compare content coordinates so our own jump does not reverse the direction.
 void _revealNeighbor(
@@ -269,18 +210,23 @@ void _revealNeighbor(
     return;
   final down = rect.top >= height || (rect.bottom > 0 && movement >= 0);
   final gap = down ? height - rect.bottom : rect.top;
-  // When five compact rows fit, leave two complete successors even on
-  // frames without a jump. Advance by two rows at a time and keep at least
-  // one row above the focus. Preserve reverse swipes and other feeds.
-  final compactForward = readingReply && down && rect.height * 5 <= height;
+  // Keep 6135 forward reading unchanged. Only expand the upper margin
+  // after actual backward movement, never on initial or restored focus.
+  final back = !down && previous != null && movement < -0.5 &&
+      !forwardOnly && sign > 0;
+  final compact = readingReply && (down || back) && rect.height * 5 <= height;
   final double preview;
-  if (compactForward) {
+  if (compact) {
     if (gap >= rect.height * 2) return;
     preview = (rect.height * 3.25).clamp(0.0, height - rect.height * 2);
   } else {
     final tallReply = readingReply && rect.height >= height * 0.55;
     preview = tallReply ? (height * 0.15).clamp(0.0, 48.0) : height * 0.46;
-    if (gap >= preview || gap > height * 0.18) return;
+    // A preceding card may only have a narrow strip left at the top.
+    final threshold = back
+        ? (rect.height + height * 0.04).clamp(height * 0.18, height * 0.33)
+        : height * 0.18;
+    if (gap >= preview || gap > threshold) return;
   }
   final delta = (preview - gap) * (down ? sign : -sign);
   if (forwardOnly && delta < 0) return;
@@ -357,7 +303,6 @@ void a11yEnsureVisible(
   // During an append, protect against restoration to an old row above us,
   // but keep following the current reply toward the next page.
   final followReply = readingReply && _edgeReading;
-  final recovered = _nativeReplyRecovery;
   if (suppressed && !followReply) {
     if (recoverAfterSuppression) {
       cancelDeferredReplyFocus(context);
@@ -444,21 +389,12 @@ void a11yEnsureVisible(
     final position = scrollable.position;
     if (_edgeReading && position.axis == Axis.vertical) {
       final rect = itemRect.translate(0, -viewportRect.top);
-      final before = position.pixels;
       if (followReply && position.isScrollingNotifier.value) {
-        ReplyReadingTrace.of(position).record('捲動中等待');
         _replyWait[position] = (row: WeakReference(context), generation: generation);
         return;
       }
       _revealNeighbor(position, rect,
           forwardOnly: forwardOnly, readingReply: followReply);
-      if (followReply && position.hasContentDimensions && rect.isFinite &&
-          position.maxScrollExtent.isFinite) {
-        ReplyReadingTrace.of(position).record(
-          '${recovered ? "補焦點" : forwardRecovery ? "接續" : "焦點"} '
-          '上下緣 ${rect.top.round()}/${rect.bottom.round()} 捲動 ${before.round()}→${position.pixels.round()}/${position.maxScrollExtent.round()}',
-        );
-      }
       if (followReply && position.hasContentDimensions &&
           position.extentAfter < 0.5 &&
           rect.bottom >= position.viewportDimension * 0.82) {

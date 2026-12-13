@@ -1,5 +1,4 @@
 import 'package:PiliPlus/common/a11y/reply_reading_layout.dart';
-import 'package:PiliPlus/common/a11y/reply_reading_trace.dart';
 import 'dart:async' show scheduleMicrotask;
 import 'package:PiliPlus/common/a11y/reply_batch_cache.dart';
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show resumeReplyReading, voiceOverCacheExtent, useWindowedReplyList;
@@ -218,16 +217,7 @@ class _ReplyReadingSliverState extends State<ReplyReadingSliver> {
       );
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final position = Scrollable.maybeOf(context)?.position;
-      if (position != null && !widget.controller.isClosed) {
-        final controller = widget.controller;
-        ReplyReadingTrace.of(position).page(
-          controller.loadingState.value.dataOrNull?.length ?? 0,
-          _batchStarts.length,
-          controller.isEnd,
-        );
-      }
+      if (!mounted || widget.controller.isClosed) return;
       widget.controller.bufferRepliesForReading(0, () => context.mounted &&
           ModalRoute.of(context)?.isCurrent != false && useIosReplyReading(context));
     });

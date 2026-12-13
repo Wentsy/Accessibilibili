@@ -1,7 +1,4 @@
-import 'ios_accessibility_actions.dart' show iosReplyNeighborStatus;
 import 'reply_reading_layout.dart';
-import 'package:flutter/services.dart' show Clipboard, ClipboardData;
-import 'reply_reading_trace.dart';
 import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart' show useIosReplyReading;
 import 'package:PiliPlus/common/a11y/text_link_rotor.dart';
 import 'package:PiliPlus/utils/reply_text.dart';
@@ -136,12 +133,6 @@ class ReplyA11ySemantics extends StatelessWidget {
         onLongPress: showMore,
         onTapHint: onTapHint,
         onDidGainAccessibilityFocus: () {
-          if (nativeReading && sortKey is OrdinalSortKey) {
-            final position = Scrollable.maybeOf(context)?.position;
-            if (position != null) {
-              ReplyReadingTrace.of(position).record('序位 ${(sortKey as OrdinalSortKey).order.toInt()}');
-            }
-          }
           focusLinks();
           onAccessibilityFocus?.call();
           // Make the next lazy-list nodes available without a scroll animation
@@ -166,25 +157,6 @@ class ReplyA11ySemantics extends StatelessWidget {
             label: action == Int64.TWO ? '取消踩' : '点踩这条评论',
           ): () =>
               _toggleDislike(context),
-          if (nativeReading)
-            const CustomSemanticsAction(label: '複製朗讀診斷'): () async {
-              final position = Scrollable.maybeOf(context)?.position;
-              if (position == null) return;
-              try {
-                final report = ReplyReadingTrace.of(position).report(position);
-                String? next;
-                final status = replyNeighborStatus(onNext: (id) => next = id);
-                final native = next == null
-                    ? '無下一則可比對'
-                    : await iosReplyNeighborStatus(identifier, next!);
-                await Clipboard.setData(ClipboardData(
-                  text: '$report\n排版 精簡\n$status\niOS $native',
-                ));
-                a11yActionFeedback(message: '已複製朗讀診斷');
-              } catch (_) {
-                a11yActionFeedback(message: '無法複製朗讀診斷');
-              }
-            },
         },
         child: ExcludeSemantics(
           child: nativeReading

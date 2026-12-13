@@ -692,8 +692,6 @@ private final class IOSTextLinkRotor {
 
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
-      case "replyNeighborStatus":
-        result(self?.replyNeighborStatus(call.arguments))
       case "enableEdgeReading":
         guard let self else { result(false); return }
         if #available(iOS 27.0, *) {
@@ -724,29 +722,6 @@ private final class IOSTextLinkRotor {
         result(FlutterMethodNotImplemented)
       }
     }
-  }
-
-  // Snapshot the immediate UIKit container only on explicit diagnostic copy.
-  // Never return identifiers or spoken text, or request a focus change.
-  private func replyNeighborStatus(_ arguments: Any?) -> String {
-    guard let ids = arguments as? [String], ids.count == 2,
-          let row = UIAccessibility.focusedElement(using: .notificationVoiceOver) as? UIAccessibilityElement,
-          row.accessibilityIdentifier == ids[0] else { return "焦點未對應" }
-    guard let parent = row.accessibilityContainer as? NSObject else { return "無容器" }
-    let count = parent.accessibilityElementCount()
-    let index = parent.index(ofAccessibilityElement: row)
-    guard count > 0, count != NSNotFound, index >= 0, index < count else {
-      return "無容器序位"
-    }
-    let prefix = "容器第 \(index + 1)/\(count)"
-    guard index + 1 < count else { return prefix + " 已到容器末端" }
-    guard let next = parent.accessibilityElement(at: index + 1) as? UIAccessibilityElement else {
-      return prefix + " 下項非直接元素"
-    }
-    let match = next.accessibilityIdentifier == ids[1] ? "相符" : "不同"
-    let readable = next.isAccessibilityElement ? "可聚焦" : "非焦點元素"
-    let label = (next.accessibilityLabel ?? "").isEmpty ? "無標籤" : "有標籤"
-    return prefix + " 下項" + match + " " + readable + " " + label
   }
 
   // Flutter only dispatches didGainAccessibilityFocus for nodes with an

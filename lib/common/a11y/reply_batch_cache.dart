@@ -48,3 +48,25 @@ class ReplyBatchCache {
     return result;
   }
 }
+
+/// One lookup per delegate build. Scan only as far as needed and preserve
+/// indexWhere's first match, including when the feed repeats a pinned reply.
+int? Function(Key) replyIndexLookup<T>(
+  List<T> rows,
+  Key Function(T) keyOf, {
+  required int offset,
+}) {
+  final positions = <Key, int>{};
+  var cursor = 0;
+  return (key) {
+    final known = positions[key];
+    if (known != null) return known;
+    while (cursor < rows.length) {
+      final index = cursor++;
+      final candidate = keyOf(rows[index]);
+      positions.putIfAbsent(candidate, () => index + offset);
+      if (candidate == key) return index + offset;
+    }
+    return null;
+  };
+}

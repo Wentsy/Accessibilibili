@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_batch_cache.dart' show replyIndexLookup;
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverReplyCacheExtent;
 import 'package:flutter/semantics.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
@@ -221,12 +222,11 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
           }
           return ReplyReadingSliver(
             controller: _videoReplyController,
-            findChildIndexCallback: (key) {
-              final index = response.indexWhere(
-                (item) => ValueKey('reply-${item.id}') == key,
-              );
-              return index < 0 ? null : index + (hasVote ? 1 : 0);
-            },
+            findChildIndexCallback: replyIndexLookup(
+              response,
+              (item) => ValueKey('reply-${item.id}'),
+              offset: hasVote ? 1 : 0,
+            ),
             itemBuilder: (context, index) {
               if (hasVote) {
                 if (index == 0) {

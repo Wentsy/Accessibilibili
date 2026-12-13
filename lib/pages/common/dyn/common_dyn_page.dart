@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reply_batch_cache.dart' show replyIndexLookup;
 import 'package:PiliPlus/common/skeleton/video_reply.dart';
 import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart';
 import 'package:flutter/semantics.dart' show OrdinalSortKey;
@@ -231,12 +232,11 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
               controller: controller,
               itemCount: count,
               itemBuilder: itemBuilder,
-              findChildIndexCallback: (key) {
-                final index = response.indexWhere(
-                  (item) => ValueKey('reply-${item.id}') == key,
-                );
-                return index < 0 ? null : index + (hasVote ? 1 : 0);
-              },
+              findChildIndexCallback: replyIndexLookup(
+                response,
+                (item) => ValueKey('reply-${item.id}'),
+                offset: hasVote ? 1 : 0,
+              ),
             );
           }
           return ArticleSliverList.builder(

@@ -4,6 +4,31 @@ import 'package:flutter_test/flutter_test.dart';
 import '../lib/common/a11y/reply_batch_cache.dart';
 
 void main() {
+  test(
+    'lookup visits each reply once and keeps first matches after a vote',
+    () {
+      final rows = List.generate(125, (i) => i)..add(0);
+      var visits = 0;
+      final lookup = replyIndexLookup(rows, (i) {
+        visits++;
+        return ValueKey(i);
+      }, offset: 1);
+      expect(visits, 0);
+      for (final i in rows) {
+        expect(lookup(ValueKey(i)), i + 1);
+      }
+      expect(lookup(const ValueKey(-1)), isNull);
+      expect(lookup(const ValueKey(0)), 1);
+      expect(visits, rows.length);
+      final sorted = replyIndexLookup(
+        rows.reversed.toList(),
+        (i) => ValueKey(i),
+        offset: 0,
+      );
+      expect(sorted(const ValueKey(124)), 1);
+    },
+  );
+
   test('300 replies append without rebuilding the previous batches', () {
     final cache = ReplyBatchCache();
     final replies = <Object>[];

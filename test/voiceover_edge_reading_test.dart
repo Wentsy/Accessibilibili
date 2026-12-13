@@ -5,7 +5,6 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../lib/common/a11y/a11y_focus_scroll.dart';
-import '../lib/common/a11y/reply_reading_trace.dart';
 
 class _Paging extends ScrollBehavior {
   @override
@@ -284,15 +283,8 @@ void main() {
         checkNativeReplyFocus(node.id);
         await tester.pumpAndSettle();
         expect(callbacks.length, i + 1);
-        if (i % 18 == 17) expect(replyNeighborStatus(), contains('跨群組'));
       }
       expect(callbacks, List.generate(90, (i) => i));
-      final report = ReplyReadingTrace.of(controller.position)
-          .report(controller.position);
-      expect(report, contains('補焦點'));
-      expect(report, isNot(contains('private comment')));
-      expect(report, isNot(contains('a11y-list-reply')));
-      expect(report.split('\n').length, lessThanOrEqualTo(27));
     },
   );
 
@@ -389,7 +381,6 @@ void main() {
         expect(viewport.contains(box.center), isTrue);
         if (row == 10) {
           expect(controller.offset, 2946);
-          expect(replyNeighborStatus(), contains('可見 同群組'));
           final next = tester.getRect(find.byKey(const ValueKey(11)));
           expect(viewport.intersect(next).height, 48);
           expect(
@@ -569,13 +560,11 @@ void main() {
           if (firstPass) {
             expect(controller.position.maxScrollExtent, 4588);
             expect(controller.offset, closeTo(2397, 0.5));
-            String? expected;
-            final status = replyNeighborStatus(
-              onNext: (value) => expected = value,
-            );
-            expect(status, contains('後三則可見高度 64/64/64'));
-            expect(expected, 'a11y-list-reply|1|40');
-            expect(status, isNot(contains('a11y-list-reply')));
+            for (final i in [40, 41, 42]) {
+              final node = tester.getSemantics(row(i));
+              expect(node.flagsCollection.isHidden, isFalse);
+              expect(node.rect.height, 64);
+            }
             expect(row(74), findsNothing);
           }
           firstPass = false;
@@ -586,7 +575,6 @@ void main() {
             DebugSemanticsDumpOrder.traversalOrder,
           );
           expect(ordered[ordered.indexOf(current) + 1], same(next));
-          expect(replyNeighborStatus(), contains('可見 同群組 高度 64'));
         }
       }
       for (var i = 42; i <= 74; i++) {
@@ -719,7 +707,6 @@ void main() {
     expect(controller.offset, 2013);
     expect([old.first, old.last], [3, 61]);
     expect([window().first, window().last], [5, 63]);
-    expect(replyNeighborStatus(), contains('同群組序位 5 至 63'));
     await mount(true, 76);
     final id = tester.getSemantics(row(33)).id;
     for (final offset in [1885.0, 2013.0, 2397.0]) {
@@ -736,16 +723,51 @@ void main() {
       await tester.pumpAndSettle();
       if (i == 33) {
         expect(controller.offset, 2013);
-        expect(replyNeighborStatus(), contains('同群組序位 1 至 76'));
       }
       expect(window().indexOf(i), i - 1);
     }
+    await mount(true, 125);
+    for (var i = 77; i <= 125; i++) {
+      expect(tester.getSemantics(row(i)).flagsCollection.isHidden, isFalse);
+      focus(tester, i);
+      await tester.pumpAndSettle();
+    }
+    for (var i = 124; i >= 1; i--) {
+      expect(tester.getSemantics(row(i)).flagsCollection.isHidden, isFalse);
+      focus(tester, i);
+      await tester.pumpAndSettle();
+      if (i > 2) {
+        expect(tester.getSemantics(row(i - 2)).rect.height, 64);
+      }
+    }
+    expect(controller.offset, 0);
     controller.jumpTo(2013);
     await tester.pumpAndSettle();
     await mount(true, 500);
     expect(row(500), findsNothing);
     expect(window().length, lessThan(220));
   });
+
+  for (final explicit in [true, false]) {
+    testWidgets(
+      'backward card swipe exposes previous card early, explicit $explicit',
+      (tester) async {
+        await show(tester, explicit: explicit);
+        controller.jumpTo(415);
+        await tester.pumpAndSettle();
+        focus(tester, 6);
+        await tester.pumpAndSettle();
+        expect(controller.offset, 415);
+        focus(tester, 5);
+        await tester.pumpAndSettle();
+        expect(controller.offset, lessThanOrEqualTo(400));
+        expect(
+          tester.getSemantics(find.byKey(const ValueKey(4))).rect.height,
+          100,
+        );
+      },
+    );
+  }
 
   testWidgets('middle row focus does not request a rendering frame', (
     tester,
