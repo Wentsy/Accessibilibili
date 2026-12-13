@@ -3,14 +3,21 @@ import 'package:flutter/semantics.dart' show OrdinalSortKey;
 import 'package:flutter/material.dart';
 
 class CompactReplyPreview extends StatelessWidget {
-  const CompactReplyPreview({super.key, required this.label, this.onTap});
+  const CompactReplyPreview({
+    super.key,
+    required this.label,
+    this.onTap,
+    this.onLongPress,
+  });
   final String label;
   final VoidCallback? onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) => GestureDetector(
     behavior: HitTestBehavior.opaque,
     onTap: onTap,
+    onLongPress: onLongPress,
     child: Container(
       alignment: AlignmentDirectional.centerStart,
       constraints: const BoxConstraints(minHeight: 64),

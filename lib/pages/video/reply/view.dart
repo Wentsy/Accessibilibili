@@ -273,6 +273,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
                 a11ySortKey: OrdinalSortKey((index + 1).toDouble()),
               );
               final child = ReplyA11ySemantics(
+                onMore: reply.showMoreMenu,
                 replyItem: item,
                 sortKey: OrdinalSortKey(index + 1.0),
                 videoController: _videoReplyController.videoCtr,

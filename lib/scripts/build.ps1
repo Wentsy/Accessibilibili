@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the windowed reply test above the 6132 import build.
-    $versionCode = [Math]::Max($versionCode, 6133)
+    # Keep the reply menu fix above the 6133 import build.
+    $versionCode = [Math]::Max($versionCode, 6134)
 
     $commitHash = (git rev-parse HEAD).Trim()
 

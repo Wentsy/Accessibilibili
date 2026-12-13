@@ -112,26 +112,28 @@ class ReplyItemGrpc extends StatelessWidget {
   static bool enableWordRe = Pref.enableWordRe;
   static int? replyLengthLimit = Pref.replyLengthLimit;
 
+  void showMoreMenu(BuildContext context) => showModalBottomSheet(
+    context: context,
+    useSafeArea: true,
+    isScrollControlled: true,
+    constraints: BoxConstraints(
+      maxWidth: min(640, MediaQuery.shortestSideOf(context)),
+    ),
+    builder: (context) {
+      return morePanel(
+        context: context,
+        item: replyItem,
+        onDelete: () => onDelete?.call(replyItem, null),
+        isSubReply: false,
+      );
+    },
+  );
+
   @override
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
 
-    void showMore() => showModalBottomSheet(
-      context: context,
-      useSafeArea: true,
-      isScrollControlled: true,
-      constraints: BoxConstraints(
-        maxWidth: min(640, MediaQuery.shortestSideOf(context)),
-      ),
-      builder: (context) {
-        return morePanel(
-          context: context,
-          item: replyItem,
-          onDelete: () => onDelete?.call(replyItem, null),
-          isSubReply: false,
-        );
-      },
-    );
+    void showMore() => showMoreMenu(context);
 
     // 🔴 無障礙：整則評論一個語義節點，VoiceOver 左右滑逐則瀏覽
     // YouTube iOS 模式：暱稱 → 內容 → [圖片] → 讚數 → 回覆數，單一焦點
@@ -150,7 +152,7 @@ class ReplyItemGrpc extends StatelessWidget {
         label: a11yLabel,
         sortKey: a11ySortKey,
         onAccessibilityFocus: onAccessibilityFocus,
-        onMore: showMore,
+        onMore: showMoreMenu,
         onTap: replyItem.count > 0
             ? () => replyReply?.call(replyItem, null)
             : showMore,

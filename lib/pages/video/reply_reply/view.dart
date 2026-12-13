@@ -301,6 +301,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
       slivers: [
         SliverToBoxAdapter(
           child: ReplyA11ySemantics(
+            onMore: child.showMoreMenu,
             videoController: widget.videoController,
             replyItem: firstFloor,
             sortKey: const OrdinalSortKey(0),
@@ -396,6 +397,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                   final item = response[index];
                   final reply = _replyItem(context, item, index);
                   final child = ReplyA11ySemantics(
+                    onMore: reply.showMoreMenu,
                     videoController: widget.videoController,
                     replyItem: item,
                     sortKey: OrdinalSortKey(index + 2.0),
@@ -434,6 +436,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                   final item = response[index];
                   final reply = _replyItem(context, item, index);
                   final child = ReplyA11ySemantics(
+                    onMore: reply.showMoreMenu,
                     videoController: widget.videoController,
                     replyItem: item,
                     sortKey: OrdinalSortKey(index + 2.0),
@@ -497,7 +500,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     );
   }
 
-  Widget _replyItem(BuildContext context, ReplyInfo replyItem, int index) {
+  ReplyItemGrpc _replyItem(BuildContext context, ReplyInfo replyItem, int index) {
     return ReplyItemGrpc(
       key: ValueKey(replyItem.id),
       replyItem: replyItem,

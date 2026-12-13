@@ -600,6 +600,49 @@ void main() {
     },
   );
 
+  testWidgets(
+    'compact reply long press opens only its menu, tap still replies',
+    (tester) async {
+      final events = <String>[];
+      void reply() => events.add('reply');
+      void menu() => events.add('menu');
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Center(
+            child: Semantics(
+              container: true,
+              label: 'comment',
+              onTap: reply,
+              onLongPress: menu,
+              child: ExcludeSemantics(
+                child: CompactReplyPreview(
+                  label: 'comment',
+                  onTap: reply,
+                  onLongPress: menu,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      final preview = find.byType(CompactReplyPreview);
+      await tester.longPress(preview);
+      expect(events, ['menu']);
+      await tester.tap(preview);
+      expect(events, ['menu', 'reply']);
+      final node = tester.getSemantics(find.bySemanticsLabel('comment'));
+      tester.binding.platformDispatcher.onSemanticsActionEvent!(
+        SemanticsActionEvent(
+          type: SemanticsAction.longPress,
+          viewId: tester.view.viewId,
+          nodeId: node.id,
+        ),
+      );
+      await tester.pump();
+      expect(events, ['menu', 'reply', 'menu']);
+    },
+  );
+
   testWidgets('middle row focus does not request a rendering frame', (
     tester,
   ) async {

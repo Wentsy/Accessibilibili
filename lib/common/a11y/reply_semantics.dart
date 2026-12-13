@@ -28,7 +28,7 @@ class ReplyA11ySemantics extends StatelessWidget {
     this.onTap,
     this.videoController,
     this.onTapHint,
-    this.onMore,
+    required this.onMore,
     this.onAccessibilityFocus,
     this.sortKey,
   });
@@ -38,7 +38,7 @@ class ReplyA11ySemantics extends StatelessWidget {
   final Widget child;
   final String label;
   final VoidCallback? onTap;
-  final VoidCallback? onMore;
+  final ValueChanged<BuildContext> onMore;
   final String? onTapHint;
   final VoidCallback? onAccessibilityFocus;
   final SemanticsSortKey? sortKey;
@@ -109,6 +109,7 @@ class ReplyA11ySemantics extends StatelessWidget {
     final semanticsLabel = commentTime.isEmpty
         ? displayLabel
         : '$displayLabel，$commentTime評論';
+    void showMore() => onMore(context);
     final nativeReading = useIosReplyReading(context);
     final prefix = nativeReading ? 'a11y-list-reply' : 'a11y-read-reply';
     final identifier = '$prefix|${replyItem.oid}|${replyItem.id}';
@@ -132,6 +133,7 @@ class ReplyA11ySemantics extends StatelessWidget {
         hint: onTapHint,
         textDirection: TextDirection.ltr,
         onTap: onTap,
+        onLongPress: showMore,
         onTapHint: onTapHint,
         onDidGainAccessibilityFocus: () {
           if (nativeReading && sortKey is OrdinalSortKey) {
@@ -155,7 +157,7 @@ class ReplyA11ySemantics extends StatelessWidget {
         },
         onDidLoseAccessibilityFocus: () => cancelDeferredReplyFocus(context),
         customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
-          if (onMore != null) CustomSemanticsAction(label: '更多操作'): onMore!,
+          const CustomSemanticsAction(label: '更多操作'): showMore,
           CustomSemanticsAction(
             label: action == Int64.ONE ? '取消赞' : '点赞这条评论',
           ): () =>
@@ -186,7 +188,11 @@ class ReplyA11ySemantics extends StatelessWidget {
         },
         child: ExcludeSemantics(
           child: nativeReading
-              ? CompactReplyPreview(label: displayLabel, onTap: onTap)
+              ? CompactReplyPreview(
+                  label: displayLabel,
+                  onTap: onTap,
+                  onLongPress: showMore,
+                )
               : child,
         ),
       ),
