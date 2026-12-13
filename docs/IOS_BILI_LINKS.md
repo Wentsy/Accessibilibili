@@ -10,6 +10,10 @@
 
 也可新增一個顯示於分享表單、接收 URL 和文字的捷徑。對「捷徑輸入」執行一次 URL 編碼，在「文字」動作輸入 `accessibilibili://open?url=` 並於其後插入編碼結果變數，最後執行「打開 URL」。每次處理一筆分享內容中的第一個支援網址。
 
+## 編譯測試版
+
+目前 `.github/workflows/build-ios.yml` 的測試分支為 `test/ios27-voiceover-fast`，推送時最後一筆提交訊息須含 `[ios-test]`。也可在 Actions 手動選擇來源分支執行 Build for iOS。
+
 ## 驗證
 
 - 執行 `flutter test test/bili_link_test.dart`。確認打包後主程式內有 PlugIns/BiliSafari.appex、manifest.json、open.js。
