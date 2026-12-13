@@ -12,6 +12,7 @@ void main() {
     for (final url in [
       'https://www.bilibili.com/video/BV1xx411c7mD/?p=2&t=73#reply123',
       'https://m.bilibili.com/video/av123?share_source=copy%26link',
+      'https://m.bilibili.com/video/BV1nZGA65EYA?_unique_id_=test&code=example&state=&site=OVERSEAS&lang=zh-Hant',
       'https://live.bilibili.com/123',
       'https://space.bilibili.com/123',
       'https://t.bilibili.com/123',

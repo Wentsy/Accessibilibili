@@ -692,11 +692,16 @@ private final class IOSTextLinkRotor {
 
     channel.setMethodCallHandler { [weak self] call, result in
       switch call.method {
+      case "handledBiliLink":
+        if let revision = call.arguments as? Int {
+          UserDefaults.standard.set(revision, forKey: "handledBiliLinkRevisionV2")
+        }
+        result(nil)
       case "pendingBiliLink":
         Task { @MainActor in
           let board = UIPasteboard.general
           let defaults = UserDefaults.standard
-          let key = "lastCheckedBiliPasteboardChange"
+          let key = "handledBiliLinkRevisionV2"
           let revision = board.changeCount
           if let file = SharedLink.inbox,
              let raw = try? String(contentsOf: file, encoding: .utf8),
@@ -714,11 +719,19 @@ private final class IOSTextLinkRotor {
             if patterns?.isEmpty == true { result(nil); return }
           }
           guard board.changeCount == revision,
-                UIApplication.shared.applicationState == .active else { result(nil); return }
-          defaults.set(revision, forKey: key)
-          guard let raw = board.string ?? board.url?.absoluteString,
-                let link = SharedLink.extract(raw) else { result(nil); return }
-          result(["link": link, "shared": false])
+                UIApplication.shared.applicationState == .active else { result(["retry": true]); return }
+          // Browsers can provide the page title and URL as separate representations.
+          // Never send unrelated clipboard text across the Flutter bridge.
+          var link: String?
+          if board.hasURLs {
+            link = board.urls?.lazy.compactMap { SharedLink.extract($0.absoluteString) }.first
+          }
+          if link == nil && board.hasStrings {
+            link = board.strings?.lazy.compactMap { SharedLink.extract($0) }.first
+          }
+          guard let link = link, board.changeCount == revision else { result(nil); return }
+          // Acknowledge only after the user has seen the confirmation.
+          result(["link": link, "shared": false, "revision": revision])
         }
       case "enableEdgeReading":
         guard let self else { result(false); return }

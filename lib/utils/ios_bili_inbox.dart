@@ -13,6 +13,9 @@ class IosBiliInbox with WidgetsBindingObserver {
   bool _active = false;
   bool _busy = false;
   bool _backgrounded = false;
+  Map<String, dynamic>? _pending;
+  bool _retryOnResume = false;
+  int _retries = 0;
 
   void start() {
     _active = true;
@@ -31,7 +34,9 @@ class IosBiliInbox with WidgetsBindingObserver {
     if (state == AppLifecycleState.paused) {
       _backgrounded = true;
       _timer?.cancel();
-    } else if (state == AppLifecycleState.resumed && _backgrounded) {
+    } else if (state == AppLifecycleState.resumed &&
+        (_backgrounded || _retryOnResume || _pending != null)) {
+      _retries = 0;
       _backgrounded = false;
       _schedule();
     }
@@ -43,18 +48,42 @@ class IosBiliInbox with WidgetsBindingObserver {
     _timer = Timer(const Duration(milliseconds: 450), _check);
   }
 
+  bool _ready() {
+    if (WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      _retryOnResume = true;
+      return false;
+    }
+    _retryOnResume = false;
+    if (Get.key.currentState?.overlay?.mounted != true) {
+      if (_retries++ < 6) _schedule();
+      return false;
+    }
+    return true;
+  }
+
   Future<void> _check() async {
-    if (!_active || _busy || _backgrounded || Get.overlayContext == null) return;
+    if (!_active || _busy || _backgrounded) return;
+    if (!_ready()) return;
     _busy = true;
     try {
-      final data = await _channel.invokeMapMethod<String, dynamic>('pendingBiliLink');
-      final link = data?['link'];
-      if (!_active || link is! String) return;
+      final data = _pending ??
+          await _channel.invokeMapMethod<String, dynamic>('pendingBiliLink');
+      if (!_active || data == null) return;
+      if (data['retry'] == true) {
+        if (_retries++ < 6) _schedule();
+        return;
+      }
+      // iOS can return the value before its paste permission sheet disappears.
+      _pending = data;
+      await Future<void>.delayed(const Duration(milliseconds: 250));
+      if (!_active || !_ready()) return;
+      final context = Get.key.currentState!.overlay!.context;
+      _pending = null;
+      final link = data['link'];
+      if (link is! String) return;
       final uri = Uri.tryParse(link);
       if (uri == null || !BiliLink.allowed(uri)) return;
-      final context = Get.overlayContext;
-      if (context == null || !context.mounted) return;
-      if (data?['shared'] != true) {
+      if (data['shared'] != true) {
         final open = await showDialog<bool>(
           context: context,
           builder: (dialog) => AlertDialog(
@@ -72,6 +101,9 @@ class IosBiliInbox with WidgetsBindingObserver {
             ],
           ),
         );
+        if (data['revision'] is int) {
+          await _channel.invokeMethod<void>('handledBiliLink', data['revision']);
+        }
         if (open != true || !_active) return;
       }
       await PiliScheme.routePush(uri.replace(scheme: 'https'));
