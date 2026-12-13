@@ -17,6 +17,10 @@
 		97C146FC1CF9000F007C117D /* Main.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FA1CF9000F007C117D /* Main.storyboard */; };
 		97C146FE1CF9000F007C117D /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FD1CF9000F007C117D /* Assets.xcassets */; };
 		97C147011CF9000F007C117D /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 97C146FF1CF9000F007C117D /* LaunchScreen.storyboard */; };
+		AB11AB11AB11AB11AB110011 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110001; };
+		AB11AB11AB11AB11AB110012 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110002; };
+		AB11AB11AB11AB11AB110013 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110003; };
+		AB11AB11AB11AB11AB110015 = {isa = PBXBuildFile; fileRef = AB11AB11AB11AB11AB110005; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 /* End PBXBuildFile section */
 
 /* Begin PBXCopyFilesBuildPhase section */
@@ -30,6 +34,7 @@
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB11AB11AB11AB11AB110024 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; name = "Embed App Extensions"; files = (AB11AB11AB11AB11AB110015, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
@@ -53,6 +58,11 @@
 		97C146FD1CF9000F007C117D /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		97C147001CF9000F007C117D /* Base */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/LaunchScreen.storyboard; sourceTree = "<group>"; };
 		97C147021CF9000F007C117D /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AB11AB11AB11AB11AB110001 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Handler.swift; sourceTree = "<group>"; };
+		AB11AB11AB11AB11AB110002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.javascript; path = open.js; sourceTree = "<group>"; };
+		AB11AB11AB11AB11AB110003 = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
+		AB11AB11AB11AB11AB110004 = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		AB11AB11AB11AB11AB110005 = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = BiliSafari.appex; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -64,6 +74,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB11AB11AB11AB11AB110022 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -91,6 +102,7 @@
 			children = (
 				9740EEB11CF90186004384FC /* Flutter */,
 				97C146F01CF9000F007C117D /* Runner */,
+				AB11AB11AB11AB11AB110006,
 				97C146EF1CF9000F007C117D /* Products */,
 				EFBDDDF3F822865E6D1BB6D7 /* Pods */,
 				31399C6148E878051E614578 /* Frameworks */,
@@ -101,6 +113,7 @@
 			isa = PBXGroup;
 			children = (
 				97C146EE1CF9000F007C117D /* Runner.app */,
+				AB11AB11AB11AB11AB110005,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -133,7 +146,16 @@
 			path = Pods;
 			sourceTree = "<group>";
 		};
+		AB11AB11AB11AB11AB110006 = {isa = PBXGroup; children = (AB11AB11AB11AB11AB110001, AB11AB11AB11AB11AB110002, AB11AB11AB11AB11AB110003, AB11AB11AB11AB11AB110004, ); path = BiliSafari; sourceTree = "<group>"; };
 /* End PBXGroup section */
+
+/* Begin PBXContainerItemProxy section */
+		AB11AB11AB11AB11AB110025 = {isa = PBXContainerItemProxy; containerPortal = 97C146E61CF9000F007C117D; proxyType = 1; remoteGlobalIDString = AB11AB11AB11AB11AB110027; remoteInfo = BiliSafari; };
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXTargetDependency section */
+		AB11AB11AB11AB11AB110026 = {isa = PBXTargetDependency; target = AB11AB11AB11AB11AB110027; targetProxy = AB11AB11AB11AB11AB110025; };
+/* End PBXTargetDependency section */
 
 /* Begin PBXNativeTarget section */
 		97C146ED1CF9000F007C117D /* Runner */ = {
@@ -145,6 +167,7 @@
 				97C146EA1CF9000F007C117D /* Sources */,
 				97C146EB1CF9000F007C117D /* Frameworks */,
 				97C146EC1CF9000F007C117D /* Resources */,
+				AB11AB11AB11AB11AB110024,
 				9705A1C41CF9048500538489 /* Embed Frameworks */,
 				3B06AD1E1E4923F5004D2608 /* Thin Binary */,
 				5A372F23F3CF0118D6526BAC /* [CP] Embed Pods Frameworks */,
@@ -153,12 +176,14 @@
 			buildRules = (
 			);
 			dependencies = (
+				AB11AB11AB11AB11AB110026,
 			);
 			name = Runner;
 			productName = Runner;
 			productReference = 97C146EE1CF9000F007C117D /* Runner.app */;
 			productType = "com.apple.product-type.application";
 		};
+		AB11AB11AB11AB11AB110027 = {isa = PBXNativeTarget; buildConfigurationList = AB11AB11AB11AB11AB110028; buildPhases = (AB11AB11AB11AB11AB110021, AB11AB11AB11AB11AB110022, AB11AB11AB11AB11AB110023, ); buildRules = (); dependencies = (); name = BiliSafari; productName = BiliSafari; productReference = AB11AB11AB11AB11AB110005; productType = "com.apple.product-type.app-extension"; };
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -188,6 +213,7 @@
 			projectRoot = "";
 			targets = (
 				97C146ED1CF9000F007C117D /* Runner */,
+				AB11AB11AB11AB11AB110027,
 			);
 		};
 /* End PBXProject section */
@@ -204,6 +230,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB11AB11AB11AB11AB110023 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (AB11AB11AB11AB11AB110012, AB11AB11AB11AB11AB110013, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXShellScriptBuildPhase section */
@@ -309,6 +336,7 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		AB11AB11AB11AB11AB110021 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (AB11AB11AB11AB11AB110011, ); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXVariantGroup section */
@@ -555,6 +583,39 @@
 			};
 			name = Release;
 		};
+		AB11AB11AB11AB11AB110031 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = BiliSafari/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.4;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliSafari;
+				PRODUCT_NAME = BiliSafari;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Debug; };
+		AB11AB11AB11AB11AB110032 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = BiliSafari/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.4;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliSafari;
+				PRODUCT_NAME = BiliSafari;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Release; };
+		AB11AB11AB11AB11AB110033 = {isa = XCBuildConfiguration; baseConfigurationReference = 9740EEB31CF90195004384FC; buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				INFOPLIST_FILE = BiliSafari/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 15.4;
+				LD_RUNPATH_SEARCH_PATHS = ("$(inherited)", "@executable_path/Frameworks", "@executable_path/../../Frameworks", );
+				PRODUCT_BUNDLE_IDENTIFIER = com.wentsy.piliplus.a11y.BiliSafari;
+				PRODUCT_NAME = BiliSafari;
+				SKIP_INSTALL = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			}; name = Profile; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -578,6 +639,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
+		AB11AB11AB11AB11AB110028 = {isa = XCConfigurationList; buildConfigurations = (AB11AB11AB11AB11AB110031, AB11AB11AB11AB11AB110032, AB11AB11AB11AB11AB110033, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
 /* End XCConfigurationList section */
 	};
 	rootObject = 97C146E61CF9000F007C117D /* Project object */;

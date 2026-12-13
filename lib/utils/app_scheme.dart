@@ -19,6 +19,7 @@ import 'package:PiliPlus/pages/rank/view.dart';
 import 'package:PiliPlus/pages/subscription_detail/view.dart';
 import 'package:PiliPlus/pages/video/reply_reply/view.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
+import 'package:PiliPlus/utils/bili_link.dart';
 import 'package:PiliPlus/utils/desktop/window_controller.dart';
 import 'package:PiliPlus/utils/id_utils.dart';
 import 'package:PiliPlus/utils/page_utils.dart';
@@ -113,6 +114,18 @@ abstract final class PiliScheme {
     final String path = uri.path;
 
     switch (scheme) {
+      case 'accessibilibili':
+        final target = BiliLink.unwrap(uri);
+        if (target == null) {
+          if (!selfHandle) SmartDialog.showToast('無法辨識 B 站連結');
+          return false;
+        }
+        return _fullPathPush(
+          target,
+          selfHandle: selfHandle,
+          off: off,
+          parameters: parameters,
+        );
       case 'bilibili':
         switch (host) {
           case 'root':
@@ -483,21 +496,21 @@ abstract final class PiliScheme {
       }
     }
 
-    if (!host.contains(bilibili) && !host.contains(b23_tv)) {
-      launchURL();
-      return false;
+    // Follow bounded, validated short-link redirects. Keep the original
+    // page for the in-app browser when the server does not support HEAD.
+    final original = uri;
+    final seen = <Uri>{};
+    while (BiliLink.isShort(host) && seen.length < 4 && seen.add(uri)) {
+      if (!BiliLink.allowed(uri)) break;
+      final location = await UrlUtils.parseRedirectUrl(uri.toString());
+      final next = location == null ? null : Uri.tryParse(location);
+      if (next == null || !BiliLink.allowed(next)) break;
+      uri = next.replace(scheme: 'https');
+      host = uri.host;
     }
 
-    // redirect
-    if (host.contains(b23_tv)) {
-      String? redirectUrl = await UrlUtils.parseRedirectUrl(uri.toString());
-      if (redirectUrl != null) {
-        uri = Uri.parse(redirectUrl);
-        host = uri.host;
-      }
-    }
-
-    if (!host.contains(bilibili)) {
+    if (!BiliLink.isLong(host)) {
+      uri = original;
       launchURL();
       return false;
     }
@@ -505,7 +518,7 @@ abstract final class PiliScheme {
     final path = uri.path;
     late final queryParameters = uri.queryParameters;
 
-    if (host.contains(bilibili_t)) {
+    if (host == bilibili_t) {
       if (_onPushDynDetail(uri, off)) {
         return true;
       } else if (path.startsWith('/vote')) {
@@ -522,7 +535,7 @@ abstract final class PiliScheme {
       }
       launchURL();
       return false;
-    } else if (host.contains(bilibili_live)) {
+    } else if (host == bilibili_live) {
       String? roomId = uriDigitRegExp.firstMatch(path)?.group(1);
       if (roomId != null) {
         PageUtils.toLiveRoom(int.parse(roomId), off: off);
@@ -530,7 +543,7 @@ abstract final class PiliScheme {
       }
       launchURL();
       return false;
-    } else if (host.contains(bilibili_space)) {
+    } else if (host == bilibili_space) {
       void toType({
         required String mid,
         required String? type,
@@ -580,7 +593,7 @@ abstract final class PiliScheme {
       }
       launchURL();
       return false;
-    } else if (host.contains(bilibili_search)) {
+    } else if (host == bilibili_search) {
       String? keyword = uri.queryParameters['keyword'];
       if (keyword != null) {
         PageUtils.toDupNamed(
@@ -592,7 +605,7 @@ abstract final class PiliScheme {
       }
       launchURL();
       return false;
-    } else if (host.contains(bilibili_music)) {
+    } else if (host == bilibili_music) {
       // music.bilibili.com/pc/music-detail?music_id=MA***
       // music.bilibili.com/h5-music-detail?music_id=MA***
       if (path.contains('music-detail')) {

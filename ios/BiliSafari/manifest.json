@@ -1,0 +1,29 @@
+{
+  "manifest_version": 3,
+  "name": "用 Accessibilibili 開啟",
+  "description": "在 Safari 開啟 B 站分享連結時轉到 Accessibilibili。",
+  "version": "1.0.0",
+  "host_permissions": [
+    "*://*.bilibili.com/*",
+    "*://b23.tv/*",
+    "*://www.b23.tv/*",
+    "*://bili2233.cn/*",
+    "*://www.bili2233.cn/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.bilibili.com/*",
+        "*://b23.tv/*",
+        "*://www.b23.tv/*",
+        "*://bili2233.cn/*",
+        "*://www.bili2233.cn/*"
+      ],
+      "js": [
+        "open.js"
+      ],
+      "run_at": "document_start",
+      "all_frames": false
+    }
+  ]
+}
