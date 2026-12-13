@@ -12,7 +12,6 @@ import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
-import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show ReplyInfo;
 import 'package:PiliPlus/http/loading_state.dart';
@@ -122,7 +121,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
               physics: const AlwaysScrollableScrollPhysics(),
               key: const PageStorageKey(_VideoReplyPanelState),
               slivers: [
-              SliverFloatingHeaderWidget(
+              ReplySortHeader(
                 backgroundColor: colorScheme.surface,
                 child: Padding(
                   padding: const .fromLTRB(12, 2.5, 6, 2.5),

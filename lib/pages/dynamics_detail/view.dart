@@ -20,7 +20,6 @@ import 'package:PiliPlus/common/widgets/scroll_behavior.dart'
     show NoOverscrollIndicator;
 import 'package:PiliPlus/common/widgets/scroll_physics.dart'
     show ReloadScrollPhysics, platformAlwaysClampingPhysics;
-import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/common/widgets/sliver/sliver_to_box_adapter.dart';
 import 'package:PiliPlus/common/widgets/tap_region_surface.dart';
 import 'package:PiliPlus/http/constants.dart';
@@ -689,7 +688,7 @@ class _DynamicDetailPageState extends CommonDynPageMultiState<DynamicDetailPage>
         },
       ),
     );
-    return SliverFloatingHeaderWidget(
+    return ReplySortHeader(
       backgroundColor: theme.colorScheme.surface,
       child: Semantics(
         container: true,

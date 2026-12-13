@@ -1,3 +1,5 @@
+import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
+import 'package:PiliPlus/common/widgets/sliver/sliver_pinned_header.dart';
 import 'package:PiliPlus/common/a11y/reply_reading_layout.dart';
 import 'dart:async' show scheduleMicrotask;
 import 'package:PiliPlus/common/a11y/reply_batch_cache.dart';
@@ -160,6 +162,30 @@ class ReplyScrollView extends StatelessWidget {
 bool useIosReplyReading(BuildContext context) =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS &&
     MediaQuery.accessibleNavigationOf(context);
+
+/// A floating sort bar can re-enter VoiceOver traversal halfway back
+/// through a thread. Keep it in document order like the nested reply header.
+class ReplySortHeader extends StatelessWidget {
+  const ReplySortHeader({
+    super.key,
+    required this.backgroundColor,
+    required this.child,
+    this.pinned = false,
+  });
+
+  final Color backgroundColor;
+  final Widget child;
+  final bool pinned;
+
+  @override
+  Widget build(BuildContext context) {
+    if (useIosReplyReading(context)) return SliverToBoxAdapter(child: child);
+    if (pinned) {
+      return SliverPinnedHeader(backgroundColor: backgroundColor, child: child);
+    }
+    return SliverFloatingHeaderWidget(backgroundColor: backgroundColor, child: child);
+  }
+}
 
 /// Keep nearby rows mounted while VoiceOver traverses the list. Network
 /// pagination is driven by focus/scroll progress, never by building the footer.

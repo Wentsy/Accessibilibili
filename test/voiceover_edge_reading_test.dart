@@ -655,7 +655,16 @@ void main() {
                         ? voiceOverReplyCacheExtent(context)
                         : voiceOverCacheExtent(context),
                     slivers: [
-                      const SliverToBoxAdapter(child: SizedBox(height: 40)),
+                      SliverToBoxAdapter(
+                        child: Semantics(
+                          key: const ValueKey('sort'),
+                          container: true,
+                          sortKey: const OrdinalSortKey(1),
+                          label: 'sort by date',
+                          onTap: () {},
+                          child: const SizedBox(height: 40),
+                        ),
+                      ),
                       WindowedReplyList(
                         rows: count,
                         footer: const SizedBox(height: 159),
@@ -736,11 +745,28 @@ void main() {
       expect(tester.getSemantics(row(i)).flagsCollection.isHidden, isFalse);
       focus(tester, i);
       await tester.pumpAndSettle();
+      if (i == 39 || i == 33) {
+        final sort = tester.getSemantics(
+          find.byKey(const ValueKey('sort'), skipOffstage: false),
+        );
+        expect(sort.flagsCollection.isHidden, isTrue);
+        expect(
+          tester.getSemantics(row(i - 1)).flagsCollection.isHidden,
+          isFalse,
+        );
+      }
       if (i > 2) {
         expect(tester.getSemantics(row(i - 2)).rect.height, 64);
       }
     }
     expect(controller.offset, 0);
+    expect(
+      tester
+          .getSemantics(find.byKey(const ValueKey('sort')))
+          .flagsCollection
+          .isHidden,
+      isFalse,
+    );
     controller.jumpTo(2013);
     await tester.pumpAndSettle();
     await mount(true, 500);

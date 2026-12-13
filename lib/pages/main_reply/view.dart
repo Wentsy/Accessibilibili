@@ -1,10 +1,10 @@
+import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart' show ReplySortHeader;
 import 'package:PiliPlus/common/skeleton/video_reply.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
-import 'package:PiliPlus/common/widgets/sliver/sliver_floating_header.dart';
 import 'package:PiliPlus/common/widgets/view_safe_area.dart';
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
     show ReplyInfo;
@@ -171,7 +171,7 @@ class _MainReplyPageState extends State<MainReplyPage>
 
   Widget buildReplyHeader() {
     final secondary = colorScheme.secondary;
-    return SliverFloatingHeaderWidget(
+    return ReplySortHeader(
       backgroundColor: colorScheme.surface,
       child: Padding(
         padding: const .fromLTRB(12, 2.5, 6, 2.5),

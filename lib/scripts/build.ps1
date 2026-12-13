@@ -6,8 +6,8 @@ try {
     $versionName = $null
 
     $versionCode = [int](git rev-list --count HEAD).Trim()
-    # Keep the diagnostic cleanup above the 6135 import build.
-    $versionCode = [Math]::Max($versionCode, 6136)
+    # Keep the reply sort header fix above the 6136 import build.
+    $versionCode = [Math]::Max($versionCode, 6137)
 
     $commitHash = (git rev-parse HEAD).Trim()
 
