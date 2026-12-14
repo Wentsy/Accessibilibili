@@ -8,7 +8,7 @@
 
 ## 版本基準
 
-目前採用 [2.2.1+6141 穩定版](CURRENT_ACCESSIBILITY_BASELINE.md)。以下保留歷次驗證紀錄。
+目前採用 [2.2.1+6141（編譯 #211）穩定版](CURRENT_ACCESSIBILITY_BASELINE.md)。以下保留歷次驗證紀錄。
 
 ## 2026-11-05：歷史基準（評論連續朗讀）
 

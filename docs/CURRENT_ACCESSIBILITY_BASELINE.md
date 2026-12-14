@@ -2,9 +2,17 @@
 
 這份文件記錄目前已由 iPhone VoiceOver 實機驗證通過、可作為後續開發與同步 Pili Plus 上游版本時的回歸判定基準。
 
-## 2026-12-14　2.2.1（6141）目前穩定版
+## 2026-12-14　2.2.1+6141（編譯 #211）目前穩定版
 
-後續開發、回歸測試及同步上游以 [2.2.1+6141 的原始碼](https://github.com/Wentsy/Accessibilibili/commit/f3b8a9b52b22c7c446984989822d6c14303ed0c0) 為準。[iOS 編譯紀錄](https://github.com/Wentsy/Accessibilibili/actions/runs/49126307583)可供核對。此版選擇性移植 PiliPlus 2.2.1 的修復，保留原有的無障礙介面。
+以 [第 211 次 iOS 編譯](https://github.com/Wentsy/Accessibilibili/actions/runs/49184262403)的[程式碼 `f54db80133c1f331d1c25fc311d4a9821a1365b6`](https://github.com/Wentsy/Accessibilibili/commit/f54db80133c1f331d1c25fc311d4a9821a1365b6) 為準。此版與上一個穩定版的 IPA 檔名相同，請以編譯編號和提交碼區分。
+
+- 希希實機測試後確認操作順暢許多，同意將此版設為穩定版。
+- 保留 B 站剪貼簿連結的原生確認與跳轉、分享延伸功能。首頁已移除手動貼上按鈕。
+- 減少 iOS 轉場和裝飾動畫。回歸測試請檢查 VoiceOver 左右滑動、三指換頁、連續朗讀、退出樓中樓後的焦點，以及從微信複製連結後的跳轉。
+
+## 2026-12-14　2.2.1（6141）上一個穩定版
+
+當時以 [2.2.1+6141 的原始碼](https://github.com/Wentsy/Accessibilibili/commit/f3b8a9b52b22c7c446984989822d6c14303ed0c0) 為準。[iOS 編譯紀錄](https://github.com/Wentsy/Accessibilibili/actions/runs/49126307583)可供核對。此版選擇性移植 PiliPlus 2.2.1 的修復，保留原有的無障礙介面。
 
 - 6141 實機播放回報：騰訊雲可正常播放。Akamai 海外及阿里雲海外在本次測試網路下無法使用，原因未確認。此結果僅適用於該次測試環境。
 - 選用 Akamai 時保留伺服器提供的完整簽名網址，缺少對應網址時沿用原始主線。網址選擇測試通過不代表該線路一定可連線。

@@ -1,4 +1,4 @@
-> 目前穩定版為 2026-12-14 確認的 2.2.1+6141（`f3b8a9b52b22c7c446984989822d6c14303ed0c0`）。同步官方 PiliPlus 前請先讀[目前無障礙穩定基準](docs/CURRENT_ACCESSIBILITY_BASELINE.md)、[三指翻頁與刷新穩定基準](docs/VOICEOVER_FEED_REFRESH.md)及[影片頁合併對照](docs/VIDEO_PAGE_BASELINE.md)。下方保留上次官方同步的歷史紀錄。
+> 目前穩定版為 2026-12-14 確認的 2.2.1+6141（編譯 #211，`f54db80133c1f331d1c25fc311d4a9821a1365b6`）。同步官方 PiliPlus 前請先讀[目前無障礙穩定基準](docs/CURRENT_ACCESSIBILITY_BASELINE.md)、[三指翻頁與刷新穩定基準](docs/VOICEOVER_FEED_REFRESH.md)及[影片頁合併對照](docs/VIDEO_PAGE_BASELINE.md)。下方保留上次官方同步的歷史紀錄。
 
 # 上游同步進度（PiliPlus 2.1.6.2 / main 到 2026-10-22）
 
