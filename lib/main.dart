@@ -150,7 +150,17 @@ void main() async {
   Request.setCookie();
   RequestUtils.syncHistoryStatus();
 
-  SmartDialog.config.toast = SmartConfigToast(displayType: .onlyRefresh);
+  SmartDialog.config.toast = SmartConfigToast(
+    displayType: .onlyRefresh,
+    useAnimation: !Platform.isIOS,
+  );
+  if (Platform.isIOS) {
+    SmartDialog.config
+      ..custom = SmartConfigCustom(useAnimation: false)
+      ..attach = SmartConfigAttach(useAnimation: false)
+      ..notify = SmartConfigNotify(useAnimation: false)
+      ..loading = SmartConfigLoading(useAnimation: false);
+  }
 
   FocusManager.instance.addEarlyKeyEventHandler(_onKeyEvent);
 
@@ -332,7 +342,10 @@ class MyApp extends StatelessWidget {
 
   static Widget _builder(BuildContext context, Widget? child) {
     final uiScale = Pref.uiScale;
-    final mediaQuery = MediaQuery.of(context);
+    final original = MediaQuery.of(context);
+    final mediaQuery = Platform.isIOS
+        ? original.copyWith(disableAnimations: true)
+        : original;
     final textScaler = TextScaler.linear(Pref.defaultTextScale);
     if (uiScale != 1.0) {
       child = MediaQuery(
@@ -356,6 +369,7 @@ class MyApp extends StatelessWidget {
         child: child!,
       );
     }
+    if (Platform.isIOS) return HeroMode(enabled: false, child: child);
     if (PlatformUtils.isDesktop) {
       return BackDetector(
         onBack: _onBack,

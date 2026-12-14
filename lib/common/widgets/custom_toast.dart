@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show instantIosUi;
 import 'package:PiliPlus/utils/storage_pref.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -51,11 +52,13 @@ class LoadingWidget extends StatelessWidget {
         spacing: 20,
         mainAxisSize: .min,
         children: [
-          //loading animation
-          CircularProgressIndicator(
-            strokeWidth: 3,
-            valueColor: AlwaysStoppedAnimation(onSurfaceVariant),
-          ),
+          if (instantIosUi)
+            const Icon(Icons.hourglass_empty)
+          else
+            CircularProgressIndicator(
+              strokeWidth: 3,
+              valueColor: AlwaysStoppedAnimation(onSurfaceVariant),
+            ),
           //msg
           Text(msg, style: TextStyle(color: onSurfaceVariant)),
         ],

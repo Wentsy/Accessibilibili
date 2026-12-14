@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show instantIosUi;
 /*
  * This file is part of PiliPlus
  *
@@ -88,8 +89,8 @@ class _M3ELoadingIndicatorState extends State<M3ELoadingIndicator>
             vsync: this,
             duration: const Duration(milliseconds: _morphIntervalMs),
           )
-          ..addStatusListener(_statusListener)
-          ..animateWith(_morphAnimationSpec);
+          ..addStatusListener(_statusListener);
+    if (!instantIosUi) _controller.animateWith(_morphAnimationSpec);
   }
 
   @override

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show uiMotion;
 import 'dart:math' show max;
 
 import 'package:PiliPlus/common/widgets/gesture/horizontal_drag_gesture_recognizer.dart';
@@ -42,7 +43,7 @@ mixin CommonSlideMixin<T extends CommonSlidePage> on State<T>, TickerProvider {
     if (enableSlide) {
       _animController = AnimationController(
         vsync: this,
-        reverseDuration: const Duration(milliseconds: 500),
+        reverseDuration: uiMotion(const Duration(milliseconds: 500)),
       );
       _slideDragGestureRecognizer =
           SlideDragGestureRecognizer(

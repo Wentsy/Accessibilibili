@@ -317,3 +317,9 @@ foreach ($patch in $patches_cupertino) {
         throw "$LASTEXITCODE"
     }
 }
+
+if ($platform.ToLower() -eq "ios") {
+    Set-Location $env:GITHUB_WORKSPACE
+    python3 lib/scripts/ios_instant_routes.py
+    if ($LASTEXITCODE -ne 0) { throw "iOS route patch failed" }
+}

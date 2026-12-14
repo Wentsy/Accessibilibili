@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show instantIosUi;
 import 'dart:async' show Completer;
 
 import 'package:PiliPlus/common/widgets/scaffold/bottom_sheet.dart';
@@ -147,7 +148,9 @@ class MiniScaffoldState extends State<MiniScaffold>
         (transitionAnimationController ??
               BottomSheet.createAnimationController(
                 this,
-                sheetAnimationStyle: sheetAnimationStyle,
+                sheetAnimationStyle: instantIosUi
+                    ? AnimationStyle.noAnimation
+                    : sheetAnimationStyle,
               ))
           ..forward();
     setState(() {

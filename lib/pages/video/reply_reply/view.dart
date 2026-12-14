@@ -515,10 +515,6 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
       showDialogue: () {
         final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
         MiniScaffold.of(context).showBottomSheet(
-          // Restore focus after disposal as before, but dismiss the sheet sooner.
-          sheetAnimationStyle: restore == null
-              ? null
-              : const AnimationStyle(reverseDuration: Duration(milliseconds: 90)),
           constraints: BoxConstraints(
             minHeight: MediaQuery.sizeOf(context).height,
             maxHeight: MediaQuery.sizeOf(context).height,

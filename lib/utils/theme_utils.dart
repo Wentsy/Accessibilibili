@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show instantIosUi;
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/utils/extension/theme_ext.dart';
 import 'package:PiliPlus/utils/font_utils.dart';
@@ -59,6 +60,7 @@ abstract final class ThemeUtils {
 
     final theme = ThemeData(
       useMaterial3: true,
+      splashFactory: instantIosUi ? NoSplash.splashFactory : null,
       colorScheme: colorScheme,
       fontFamily: fontFamily,
       textTheme: textTheme,

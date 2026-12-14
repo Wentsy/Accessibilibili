@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show uiMotion;
 import 'dart:math';
 
 import 'package:PiliPlus/common/widgets/fractionally_sized_box.dart';
@@ -493,7 +494,7 @@ abstract final class PageUtils {
             ),
           );
         },
-        transitionDuration: const Duration(milliseconds: 350),
+        transitionDuration: uiMotion(const Duration(milliseconds: 350)),
         transitionBuilder: (context, animation, secondaryAnimation, child) {
           final begin = MediaQuery.isPortraitOf(context)
               ? const Offset(0.0, 1.0)

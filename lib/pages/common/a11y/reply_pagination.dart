@@ -85,11 +85,15 @@ class ReplyPagedScroll extends StatelessWidget {
             final position = scroll.position;
             final target = (position.pixels + position.viewportDimension * 0.85)
                 .clamp(position.minScrollExtent, position.maxScrollExtent);
-            await scroll.animateTo(
-              target.toDouble(),
-              duration: const Duration(milliseconds: 160),
-              curve: Curves.easeOutCubic,
-            );
+            if (useIosReplyReading(context)) {
+              position.jumpTo(target.toDouble());
+            } else {
+              await scroll.animateTo(
+                target.toDouble(),
+                duration: const Duration(milliseconds: 160),
+                curve: Curves.easeOutCubic,
+              );
+            }
             await WidgetsBinding.instance.endOfFrame;
             if (context.mounted && !controller.isClosed &&
                 ModalRoute.of(context)?.isCurrent != false &&

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show uiMotion;
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:ui' show SemanticsRole;
 import 'package:PiliPlus/common/style.dart';
@@ -175,7 +176,7 @@ class _HomePageState extends CommonPageState<HomePage>
           ),
         ),
       ],
-    ), labelAt: (i) => _homeController.tabs[i].label);
+    ), indexedStack: true, labelAt: (i) => _homeController.tabs[i].label);
   }
 
   Widget customAppBar() {
@@ -210,10 +211,10 @@ class _HomePageState extends CommonPageState<HomePage>
           final showSearchBar = showTopBar.value;
           return AnimatedOpacity(
             opacity: showSearchBar ? 1 : 0,
-            duration: const Duration(milliseconds: 300),
+            duration: uiMotion(const Duration(milliseconds: 300)),
             child: AnimatedContainer(
               curve: Curves.easeInOutCubicEmphasized,
-              duration: const Duration(milliseconds: 500),
+              duration: uiMotion(const Duration(milliseconds: 500)),
               height: showSearchBar ? Style.topBarHeight : 0,
               padding: padding,
               child: child,

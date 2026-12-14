@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show instantIosUi;
 import 'dart:async';
 
 import 'package:flutter/scheduler.dart';
@@ -473,7 +474,7 @@ void a11yEnsureVisible(
     if (!viewportRect.overlaps(itemRect)) {
       ensureVisible(
         alignment: 0.5,
-        duration: immediate ? Duration.zero : const Duration(milliseconds: 220),
+        duration: (immediate || instantIosUi) ? Duration.zero : const Duration(milliseconds: 220),
       );
       return;
     }
@@ -501,7 +502,7 @@ void a11yEnsureVisible(
     // nodes just beyond the visible edge.
     ensureVisible(
       alignment: nearBottom ? 0.68 : 0.32,
-      duration: immediate ? Duration.zero : const Duration(milliseconds: 180),
+      duration: (immediate || instantIosUi) ? Duration.zero : const Duration(milliseconds: 180),
     );
   }, owner: context);
 }

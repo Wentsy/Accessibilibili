@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/reduced_motion.dart' show instantIosUi, uiMotion;
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:io';
 
@@ -198,6 +199,7 @@ class _MainAppState extends PopScopeState<MainApp>
       if (_mainController.floatingNavBar) {
         bottomNav = Obx(
           () => FloatingNavigationBar(
+            animationDuration: uiMotion(const Duration(milliseconds: 500)),
             onDestinationSelected: _mainController.setIndex,
             selectedIndex: _mainController.selectedIndex.value,
             destinations: _mainController.navigationBars
@@ -214,6 +216,7 @@ class _MainAppState extends PopScopeState<MainApp>
       } else if (_mainController.enableMYBar) {
         bottomNav = Obx(
           () => NavigationBar(
+            animationDuration: instantIosUi ? Duration.zero : null,
             maintainBottomViewPadding: true,
             onDestinationSelected: _mainController.setIndex,
             selectedIndex: _mainController.selectedIndex.value,
@@ -269,7 +272,7 @@ class _MainAppState extends PopScopeState<MainApp>
           return Obx(
             () => AnimatedSlide(
               curve: Curves.easeInOutCubicEmphasized,
-              duration: const Duration(milliseconds: 500),
+              duration: uiMotion(const Duration(milliseconds: 500)),
               offset: Offset(0, showBottomBar.value ? 0 : 1),
               child: bottomNav,
             ),

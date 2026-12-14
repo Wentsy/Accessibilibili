@@ -1,6 +1,13 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
+// Only decorative transitions. Do not mute tickers for playback, scrolling,
+// input or accessibility events that need a completed frame.
+bool get instantIosUi =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
+Duration uiMotion(Duration normal) => instantIosUi ? Duration.zero : normal;
+
 bool reduceIosMotion(BuildContext context) =>
     !kIsWeb &&
     defaultTargetPlatform == TargetPlatform.iOS &&

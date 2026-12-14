@@ -64,7 +64,10 @@ Widget voiceOverTabs({
   );
 });
 
-Widget voiceOverTabController(TabController? controller, Widget child, {String? Function(int)? labelAt}) =>
+Widget voiceOverTabController(TabController? controller, Widget child, {
+  String? Function(int)? labelAt,
+  bool indexedStack = false,
+}) =>
     Builder(builder: (context) {
       final tabs = controller ?? DefaultTabController.of(context);
       if (!Platform.isIOS || !MediaQuery.accessibleNavigationOf(context)) return child;
@@ -77,7 +80,15 @@ Widget voiceOverTabController(TabController? controller, Widget child, {String? 
         labelAt: (i) => _labels[tabs]?.call(i),
         index: () => tabs.index,
         length: tabs.length,
-        select: tabs.animateTo,
+        // TabBarView observes indexIsChanging. Keep its notification cycle,
+        // but finish the controller transition within a single frame.
+        select: (next) {
+          if (indexedStack) {
+            tabs.index = next;
+          } else {
+            tabs.animateTo(next, duration: const Duration(milliseconds: 1));
+          }
+        },
         child: child,
       );
     });
