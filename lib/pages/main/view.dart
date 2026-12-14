@@ -465,7 +465,6 @@ class _MainAppState extends PopScopeState<MainApp>
         userAvatar(colorScheme: _colorScheme, mainController: _mainController),
         const SizedBox(height: 8),
         msgBadge(_mainController),
-        if (Platform.isIOS) const BiliPasteButton(),
         IconButton(
           tooltip: '搜索',
           icon: const Icon(
