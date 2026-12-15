@@ -81,7 +81,8 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
-import 'package:flutter/foundation.dart' show kDebugMode, clampDouble;
+import 'package:flutter/foundation.dart' show ValueNotifier, kDebugMode, clampDouble;
+import 'package:flutter/widgets.dart' show ValueListenableBuilder;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -195,8 +196,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
   }
 
+  // Refresh the collapsed toolbar on transitions, never on every position tick.
+  final _overlayRevision = ValueNotifier<int>(0);
+
   void positionListener(Duration position) {
+    final firstPosition = videoDetailController.playedTime == null;
     videoDetailController.playedTime = position;
+    if (firstPosition && mounted) _overlayRevision.value++;
   }
 
   @override
@@ -232,6 +238,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   // 播放器状态监听
   Future<void> playerListener(PlayerStatus status) async {
+    if (!mounted) return;
+    _overlayRevision.value++;
     final isPlaying = status.isPlaying;
     try {
       if (videoDetailController.scrollCtr.hasClients) {
@@ -351,6 +359,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     plPlayerController
       ?..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);
+
+    _overlayRevision.dispose();
 
     Get.delete<HorizontalMemberPageController>(
       tag: videoDetailController.heroTag,
@@ -622,17 +632,23 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
   }
 
   Widget _buildOverlayToolBar(double scrollRatio) {
+    final controller = plPlayerController;
+    final player = controller?.videoPlayerController;
     final IconData icon;
-    final String playStat;
-    if (videoDetailController.playedTime == null) {
+    final String label;
+    if (controller == null || player == null) {
       icon = Icons.play_arrow_rounded;
-      playStat = '立即';
-    } else if (plPlayerController!.isCompleted) {
+      label = '立即播放';
+    } else if (player.state.completed ||
+        (controller.durationInMilliseconds > 0 && controller.isCompleted)) {
       icon = CustomIcons.replay_rounded;
-      playStat = '重新';
+      label = '重新播放';
+    } else if (player.state.playing) {
+      icon = Icons.pause_rounded;
+      label = '暂停播放';
     } else {
       icon = Icons.play_arrow_rounded;
-      playStat = '继续';
+      label = videoDetailController.playedTime == null ? '立即播放' : '继续播放';
     }
     final playBtn = Row(
       spacing: 2,
@@ -640,13 +656,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       children: [
         Icon(icon, color: colorScheme.primary),
         Text(
-          '$playStat播放',
+          label,
           style: TextStyle(color: colorScheme.primary),
         ),
       ],
     );
     return Opacity(
-      opacity: videoDetailController.scrollRatio.value,
+      opacity: scrollRatio,
       child: Container(
         color: colorScheme.surface,
         alignment: .topCenter,
@@ -690,7 +706,16 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   ],
                 ),
               ),
-              Center(child: playBtn),
+              Center(
+                child: Semantics(
+                  container: true,
+                  button: true,
+                  label: label,
+                  onTap: _onOverlayTap,
+                  excludeSemantics: true,
+                  child: playBtn,
+                ),
+              ),
               Align(
                 alignment: .centerRight,
                 child: videoDetailController.playedTime == null
@@ -727,6 +752,30 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   }
 
+  void _onOverlayTap() {
+    if (!videoDetailController.isFileSource) {
+      if (videoDetailController.isQuerying) {
+        if (kDebugMode) {
+          debugPrint('handlePlay: querying');
+        }
+        return;
+      }
+      if (videoDetailController.videoUrl == null ||
+          videoDetailController.audioUrl == null) {
+        if (kDebugMode) {
+          debugPrint('handlePlay: videoUrl/audioUrl not initialized');
+        }
+        videoDetailController.queryVideoUrl();
+        return;
+      }
+    }
+    if (plPlayerController?.videoPlayerController == null) {
+      handlePlay();
+    } else {
+      plPlayerController!.onDoubleTapCenter();
+    }
+  }
+
   Widget _buildHeaderOverlay() {
     return Obx(
       () {
@@ -737,32 +786,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         return Positioned.fill(
           bottom: -1,
           child: GestureDetector(
-            onTap: () {
-              if (!videoDetailController.isFileSource) {
-                if (videoDetailController.isQuerying) {
-                  if (kDebugMode) {
-                    debugPrint('handlePlay: querying');
-                  }
-                  return;
-                }
-                if (videoDetailController.videoUrl == null ||
-                    videoDetailController.audioUrl == null) {
-                  if (kDebugMode) {
-                    debugPrint('handlePlay: videoUrl/audioUrl not initialized');
-                  }
-                  videoDetailController.queryVideoUrl();
-                  return;
-                }
-              }
-              if (plPlayerController == null ||
-                  videoDetailController.playedTime == null) {
-                handlePlay();
-              } else {
-                plPlayerController!.onDoubleTapCenter();
-              }
-            },
+            excludeFromSemantics: true,
+            onTap: _onOverlayTap,
             behavior: .opaque,
-            child: _buildOverlayToolBar(scrollRatio),
+            child: ValueListenableBuilder<int>(
+              valueListenable: _overlayRevision,
+              builder: (_, _, _) => _buildOverlayToolBar(scrollRatio),
+            ),
           ),
         );
       },
