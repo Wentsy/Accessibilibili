@@ -147,9 +147,26 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     super.dispose();
   }
 
-  String _a11yLabel(ReplyInfo item) {
+  static final _replyPrefix = RegExp(
+    r'^\s*(回复|回覆|回復)\s*@\s*(?=[^\s@:：][^@\r\n:：]*[:：])',
+  );
+
+  // Only replies to another child have an automatic addressee.
+  String? _spokenReplyLabel(ReplyInfo item) {
+    if (kIsWeb || defaultTargetPlatform != TargetPlatform.iOS ||
+        item.parent == item.root || item.parent.toInt() == 0) {
+      return null;
+    }
+    final message = item.content.message;
+    final prefix = _replyPrefix.firstMatch(message);
+    if (prefix == null) return null;
+    final spoken = message.replaceRange(prefix.start, prefix.end, prefix.group(1)!);
+    return _a11yLabel(item, message: spoken);
+  }
+
+  String _a11yLabel(ReplyInfo item, {String? message}) {
     final hasPic = item.content.pictures.isNotEmpty;
-    return '${item.member.name} 說：${item.content.message}'
+    return '${item.member.name} 說：${message ?? item.content.message}'
         '${hasPic ? '，[圖片]' : ''}'
         '${item.like > 0 ? '，${item.like} 個讚' : ''}'
         '${item.count > 0 ? '，共 ${item.count} 條回覆' : ''}';
@@ -414,6 +431,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                       }
                     },
                     label: _a11yLabel(item),
+                    spokenLabel: _spokenReplyLabel(item),
                     onTap: () => _controller.onReply(item, index: index),
                     onTapHint: '點兩下回覆這條評論',
                     child: reply,
@@ -445,6 +463,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                     replyItem: item,
                     sortKey: OrdinalSortKey(index + 2.0),
                     label: _a11yLabel(item),
+                    spokenLabel: _spokenReplyLabel(item),
                     onTap: () => _controller.onReply(item, index: index),
                     onTapHint: '點兩下回覆這條評論',
                     child: reply,
