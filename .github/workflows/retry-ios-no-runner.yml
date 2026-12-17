@@ -1,0 +1,46 @@
+name: Retry iOS build when no runner
+
+# #213 (2026-12-16/17) failed 17 attempts in a row, each cancelled by
+# GitHub after ~15 minutes in queue with no runner assigned and zero
+# steps run (macOS arm64 capacity shortage). This workflow re-runs
+# only that case automatically, so nobody has to stay up retrying.
+# A real build failure (steps actually ran) is never retried.
+
+on:
+  workflow_run:
+    workflows: ["Build for iOS"]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry-if-no-runner:
+    if: >-
+      github.event.workflow_run.conclusion == 'failure' &&
+      github.event.workflow_run.run_attempt < 24
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check whether the job ever got a runner
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+        run: |
+          jobs=$(gh api "repos/${{ github.repository }}/actions/runs/${RUN_ID}/attempts/${ATTEMPT}/jobs")
+          no_runner=$(echo "$jobs" | jq '[.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0 and ((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)) >= 840)] | length')
+          ran_and_failed=$(echo "$jobs" | jq '[.jobs[] | select((.steps | length) > 0 and .conclusion != "success" and .conclusion != "skipped")] | length')
+          echo "no_runner=$no_runner ran_and_failed=$ran_and_failed"
+          if [ "$no_runner" -gt 0 ] && [ "$ran_and_failed" -eq 0 ]; then
+            echo "retry=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "retry=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Re-run the failed jobs
+        if: steps.check.outputs.retry == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/runs/${RUN_ID}/rerun-failed-jobs"
