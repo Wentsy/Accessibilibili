@@ -2,9 +2,9 @@ import 'dart:ui' show SemanticsAction;
 
 import 'package:PiliPlus/pages/video/widgets/cc_speech_menu.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_rate.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('rate storage normalizes the default, range, and step', () {
@@ -21,7 +21,7 @@ void main() {
     var adjustments = 0;
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: PopupMenuButton<void>(
+        body: PopupMenuButton<dynamic>(
           tooltip: '更多選項',
           itemBuilder: (context) => [
             ccSpeechMenuItem(

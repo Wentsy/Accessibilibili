@@ -1,6 +1,6 @@
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_rate.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:material_ui/material_ui.dart';
 
 /// Keep the normal PopupMenuItem tap and merge the custom action into it.
 PopupMenuItem<dynamic> ccSpeechMenuItem({
