@@ -1,3 +1,5 @@
+import 'chinese_caption.dart';
+
 /// A cue from Bilibili's caption JSON. Times are in the media's clock.
 final class CcSpeechCue {
   const CcSpeechCue(this.startMs, this.endMs, this.text);
@@ -6,7 +8,10 @@ final class CcSpeechCue {
   final int endMs;
   final String text;
 
-  static List<CcSpeechCue> fromBilibili(List<dynamic> body) {
+  static List<CcSpeechCue> fromBilibili(
+    List<dynamic> body, {
+    bool chineseOnly = false,
+  }) {
     final cues = <CcSpeechCue>[];
     for (final entry in body) {
       if (entry is! Map) continue;
@@ -24,7 +29,9 @@ final class CcSpeechCue {
       }
       final startMs = (start * 1000).round();
       final endMs = (end * 1000).round();
-      final printable = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+      final printable = chineseOnly
+          ? ChineseCaption.extract(text)
+          : text.replaceAll(RegExp(r'\s+'), ' ').trim();
       if (startMs < endMs && printable.isNotEmpty) {
         cues.add(CcSpeechCue(startMs, endMs, printable));
       }
@@ -36,10 +43,7 @@ final class CcSpeechCue {
 
 /// Keeps speech synchronized without building an utterance backlog.
 final class CcSpeechTimeline {
-  CcSpeechTimeline({
-    required this.speak,
-    required this.stop,
-  });
+  CcSpeechTimeline({required this.speak, required this.stop});
 
   final void Function(String, String) speak;
   final void Function() stop;
@@ -55,8 +59,7 @@ final class CcSpeechTimeline {
     _language = language;
     var high = 0;
     _endHighWater = [
-      for (final cue in cues)
-        high = cue.endMs > high ? cue.endMs : high,
+      for (final cue in cues) high = cue.endMs > high ? cue.endMs : high,
     ];
   }
 

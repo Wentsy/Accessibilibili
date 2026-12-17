@@ -1,4 +1,5 @@
 import AVFoundation
+import Vision
 import Flutter
 import UIKit
 
@@ -654,6 +655,44 @@ private final class IOSTextLinkRotor {
   }
 }
 
+/// The input is a transient RGBA crop of the video, without Flutter controls.
+private enum CaptionVision {
+  static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
+
+  static func lines(_ pixels: Data, width: Int, height: Int) -> [String] {
+    guard (1...960).contains(width), (1...4096).contains(height),
+          pixels.count == width * height * 4,
+          let provider = CGDataProvider(data: pixels as CFData),
+          let image = CGImage(
+            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
+            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
+            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
+            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+          )
+    else { return [] }
+
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["zh-Hans", "zh-Hant"]
+    request.usesLanguageCorrection = false
+    request.minimumTextHeight = 0.045
+    do {
+      try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    } catch { return [] }
+    // Typical subtitles are centered. Avoid corner logos and tiny credits.
+    let observations = (request.results ?? []).filter {
+      abs($0.boundingBox.midX - 0.5) <= 0.20 && $0.boundingBox.height < 0.48
+    }.sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+    var lines: [String] = []
+    for observation in observations {
+      guard let candidate = observation.topCandidates(1).first,
+            candidate.confidence >= 0.45 else { continue }
+      lines.append(candidate.string)
+    }
+    return lines
+  }
+}
+
 /// Caption speech is independent of accessibility announcements and does not
 /// move focus. Yield to VoiceOver when the user navigates to another element.
 private final class IOSCaptionSpeech: NSObject {
@@ -668,6 +707,20 @@ private final class IOSCaptionSpeech: NSObject {
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { result(nil); return }
       switch call.method {
+      case "recognize":
+        guard UIApplication.shared.applicationState == .active,
+              let args = call.arguments as? [String: Any],
+              let width = args["width"] as? Int,
+              let height = args["height"] as? Int,
+              let buffer = args["pixels"] as? FlutterStandardTypedData
+        else { result(nil); return }
+        let pixels = buffer.data
+        CaptionVision.queue.async {
+          let lines = autoreleasepool {
+            CaptionVision.lines(pixels, width: width, height: height)
+          }
+          DispatchQueue.main.async { result(lines) }
+        }
       case "speak":
         if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
           self.speak(

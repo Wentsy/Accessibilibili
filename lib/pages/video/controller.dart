@@ -52,6 +52,7 @@ import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/chinese_caption.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/download/photo_export.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart'
@@ -783,7 +784,12 @@ class VideoDetailController extends GetxController
 
     if (!isFileSource) {
       if (vttSubtitlesIndex.value == -1) {
-        _queryPlayInfo();
+        final source = (bvid, cid.value);
+        unawaited(_queryPlayInfo().whenComplete(() {
+          if (isClosed || source != (bvid, cid.value)) return;
+          _captionInfoReady = true;
+          if (subtitles.isEmpty) unawaited(_refreshCcSpeech());
+        }));
       }
 
       if (plPlayerController.showDmChart && dmTrend.value == null) {
@@ -1062,6 +1068,7 @@ class VideoDetailController extends GetxController
 
   final Map<String, Future<List<dynamic>?>> _subtitleBodies = {};
   int _subtitleRequest = 0;
+  bool _captionInfoReady = false;
   int _ccSpeechRequest = 0;
   bool _ccSpeechPageActive = true;
 
@@ -1127,35 +1134,30 @@ class VideoDetailController extends GetxController
     final request = _ccSpeechRequest;
     final part = cid.value;
     final selected = track ?? vttSubtitlesIndex.value;
-    final sub = selected > 0 && selected <= subtitles.length
-        ? subtitles[selected - 1]
-        : subtitles.firstWhereOrNull((item) => item.subtitleUrl?.isNotEmpty == true);
-    final url = sub?.subtitleUrl;
-    if (url == null || url.isEmpty) {
-      if (notifyUnavailable && (isFileSource || selected >= 0)) {
-        SmartDialog.showToast('字幕朗讀已開啟，這部影片沒有可用的 CC 字幕');
-      }
+    if (!isFileSource && !_captionInfoReady && subtitles.isEmpty) return;
+    bool current() => !isClosed && request == _ccSpeechRequest &&
+        part == cid.value && ccSpeechEnabled && _ccSpeechPageActive;
+    // Speech selection is independent of the visible subtitle track.
+    final tracks = <Subtitle>{
+      if (selected > 0 && selected <= subtitles.length) subtitles[selected - 1],
+      ...subtitles,
+    };
+    for (final sub in tracks) {
+      final url = sub.subtitleUrl;
+      if (url == null || url.isEmpty || !ChineseCaption.language(sub.lan)) continue;
+      final body = await _subtitleBody(url);
+      if (!current()) return;
+      if (body == null) continue;
+      final cues = CcSpeechCue.fromBilibili(body, chineseOnly: true);
+      if (cues.isEmpty) continue;
+      plPlayerController.setCcSpeechTrack(heroTag, part, cues, sub.lan);
       return;
     }
-    final body = await _subtitleBody(url);
-    if (isClosed ||
-        request != _ccSpeechRequest ||
-        part != cid.value ||
-        !ccSpeechEnabled ||
-        !_ccSpeechPageActive) {
-      return;
+    if (!current()) return;
+    plPlayerController.enableCaptionOcr(heroTag, part);
+    if (notifyUnavailable) {
+      SmartDialog.showToast('沒有可用的中文 CC 字幕，已開啟畫面中文辨識');
     }
-    if (body == null) {
-      if (notifyUnavailable) {
-        SmartDialog.showToast('字幕朗讀已開啟，暫時無法載入 CC 字幕');
-      }
-      return;
-    }
-    final cues = CcSpeechCue.fromBilibili(body);
-    if (cues.isEmpty && notifyUnavailable) {
-      SmartDialog.showToast('字幕朗讀已開啟，這部影片沒有可用的 CC 字幕');
-    }
-    plPlayerController.setCcSpeechTrack(heroTag, part, cues, sub!.lan);
   }
 
   // 设定字幕轨道
@@ -1177,7 +1179,11 @@ class VideoDetailController extends GetxController
     if (subtitle == null) {
       final url = sub.subtitleUrl;
       final body = url == null ? null : await _subtitleBody(url);
-      if (!current() || body == null) return;
+      if (!current()) return;
+      if (body == null) {
+        unawaited(_refreshCcSpeech(track: index));
+        return;
+      }
       final vtt = await compute<List, String>(SubtitleUtils.json2Vtt, body);
       if (!current()) return;
       subtitle = (isData: true, id: vtt);
@@ -1406,6 +1412,7 @@ class VideoDetailController extends GetxController
     savedDanmaku = null;
 
     // subtitle
+    _captionInfoReady = false;
     _subtitleRequest++;
     _clearCcSpeech();
     _subtitleBodies.clear();
