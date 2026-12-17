@@ -725,6 +725,9 @@ private final class IOSCaptionSpeech: NSObject {
     if !lang.isEmpty {
       utterance.voice = AVSpeechSynthesisVoice(language: lang)
     }
+    // Use the current VoiceOver speaking preferences instead of guessing a rate.
+    // Without VoiceOver, keep the track voice and the existing default rate.
+    utterance.prefersAssistiveTechnologySettings = UIAccessibility.isVoiceOverRunning
     synthesizer.speak(utterance)
   }
 }
