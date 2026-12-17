@@ -104,9 +104,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     await saved;
   }
 
+  void _speakCaption(String text) =>
+      unawaited(CcSpeechOutput.speak(text, ccSpeechRate));
+
   late final _ccSpeech = CcSpeechTimeline(
-    speak: (text, language) =>
-        unawaited(CcSpeechOutput.speak(text, language, ccSpeechRate)),
+    speak: (text, _) => _speakCaption(text),
     stop: () => unawaited(CcSpeechOutput.stop()),
   );
   String? _ccSpeechOwner;
@@ -115,7 +117,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   int _ccSourceGeneration = 0;
 
   late final _ocr = CaptionOcr(
-    (text) => unawaited(CcSpeechOutput.speak(text, 'zh-TW', ccSpeechRate)),
+    _speakCaption,
     () => unawaited(CcSpeechOutput.stop()),
   );
 
@@ -1219,7 +1221,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           if (!playing) {
             _silenceCaptions();
           } else if (_ocr.enabled) {
-            _ocr.tick(() => player.screenshot());
+            if (videoController?.id.value case final textureId?) {
+              _ocr.tick(textureId);
+            }
           } else {
             _ccSpeech.update(position, playing: true);
           }

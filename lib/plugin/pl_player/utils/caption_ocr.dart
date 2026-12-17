@@ -1,6 +1,4 @@
 import 'dart:async';
-import 'dart:math' show min;
-import 'dart:typed_data' show ByteData;
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -31,7 +29,7 @@ final class CaptionOcr {
     _speaking = false;
   }
 
-  void tick(Future<ui.Image?> Function() capture) {
+  void tick(int textureId) {
     if (!enabled ||
         _busy ||
         _clock.elapsedMilliseconds < _next ||
@@ -41,11 +39,11 @@ final class CaptionOcr {
     }
     _busy = true;
     _next = _clock.elapsedMilliseconds + 550;
-    unawaited(_read(capture, _generation));
+    unawaited(_read(textureId, _generation));
   }
 
   Future<void> _read(
-    Future<ui.Image?> Function() capture,
+    int textureId,
     int generation,
   ) async {
     bool current() =>
@@ -54,58 +52,11 @@ final class CaptionOcr {
         WidgetsBinding.instance.lifecycleState == ui.AppLifecycleState.resumed;
     final started = _clock.elapsedMilliseconds;
     try {
-      final frame = await capture();
-      if (frame == null) {
-        _next = _clock.elapsedMilliseconds + 2000;
+      // Only the texture ID and recognized strings cross the platform channel.
+      final lines = await _channel.invokeListMethod<String>('recognize', textureId);
+      if (!current() || lines == null || _clock.elapsedMilliseconds - started > 1500) {
         return;
       }
-      late final ui.Image strip;
-      try {
-        if (!current()) return;
-        final width = min(960, frame.width);
-        final height = (frame.height * 0.32 * width / frame.width).ceil();
-        final recorder = ui.PictureRecorder();
-        ui.Canvas(recorder).drawImageRect(
-          frame,
-          ui.Rect.fromLTWH(
-            0,
-            frame.height * 0.68,
-            frame.width.toDouble(),
-            frame.height * 0.32,
-          ),
-          ui.Rect.fromLTWH(0, 0, width.toDouble(), height.toDouble()),
-          ui.Paint()..filterQuality = ui.FilterQuality.low,
-        );
-        final picture = recorder.endRecording();
-        try {
-          strip = await picture.toImage(width, height);
-        } finally {
-          picture.dispose();
-        }
-      } finally {
-        frame.dispose();
-      }
-      final width = strip.width;
-      final height = strip.height;
-      late final ByteData? bytes;
-      try {
-        bytes = await strip.toByteData(format: ui.ImageByteFormat.rawRgba);
-      } finally {
-        strip.dispose();
-      }
-      if (!current() || bytes == null) return;
-      final lines = await _channel.invokeListMethod<String>('recognize', {
-        'width': width,
-        'height': height,
-        'pixels': bytes.buffer.asUint8List(
-          bytes.offsetInBytes,
-          bytes.lengthInBytes,
-        ),
-      });
-      if (!current() ||
-          lines == null ||
-          _clock.elapsedMilliseconds - started > 1500)
-        return;
       final text = _history.update(lines);
       if (text == null) return;
       _speaking = true;

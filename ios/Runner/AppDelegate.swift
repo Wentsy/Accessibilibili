@@ -1,5 +1,6 @@
 import AVFoundation
 import Vision
+import CoreImage
 import Flutter
 import UIKit
 
@@ -655,20 +656,23 @@ private final class IOSTextLinkRotor {
   }
 }
 
-/// The input is a transient RGBA crop of the video, without Flutter controls.
+/// Materialize just the subtitle strip before mpv recycles its video surface.
 private enum CaptionVision {
   static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
+  private static let context = CIContext(options: [.cacheIntermediates: false])
 
-  static func lines(_ pixels: Data, width: Int, height: Int) -> [String] {
-    guard (1...960).contains(width), (1...4096).contains(height),
-          pixels.count == width * height * 4,
-          let provider = CGDataProvider(data: pixels as CFData),
-          let image = CGImage(
-            width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32,
-            bytesPerRow: width * 4, space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.premultipliedLast.rawValue),
-            provider: provider, decode: nil, shouldInterpolate: false, intent: .defaultIntent
-          )
+  static func lines(_ frame: CVPixelBuffer) -> [String] {
+    let source = CIImage(cvPixelBuffer: frame)
+    let bounds = source.extent
+    guard bounds.width > 0, bounds.height > 0 else { return [] }
+    // Core Image uses a lower-left origin.
+    let strip = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
+                       height: ceil(bounds.height * 0.32))
+    let scale = min(1, 960 / bounds.width)
+    let cropped = source.cropped(to: strip).transformed(
+      by: CGAffineTransform(scaleX: scale, y: scale)
+    )
+    guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
     else { return [] }
 
     let request = VNRecognizeTextRequest()
@@ -698,6 +702,7 @@ private enum CaptionVision {
 private final class IOSCaptionSpeech: NSObject {
   private let channel: FlutterMethodChannel
   private let synthesizer = AVSpeechSynthesizer()
+  private lazy var captionVoice = AVSpeechSynthesisVoice(language: "zh-CN")
   private var voiceOverQuietUntil: TimeInterval = 0
 
   init(messenger: FlutterBinaryMessenger) {
@@ -709,23 +714,22 @@ private final class IOSCaptionSpeech: NSObject {
       switch call.method {
       case "recognize":
         guard UIApplication.shared.applicationState == .active,
-              let args = call.arguments as? [String: Any],
-              let width = args["width"] as? Int,
-              let height = args["height"] as? Int,
-              let buffer = args["pixels"] as? FlutterStandardTypedData
+              let textureID = (call.arguments as? NSNumber)?.int64Value
         else { result(nil); return }
-        let pixels = buffer.data
-        CaptionVision.queue.async {
-          let lines = autoreleasepool {
-            CaptionVision.lines(pixels, width: width, height: height)
+        PipPlugin.nextCaptionFrame(textureID) { frame in
+          guard let frame, UIApplication.shared.applicationState == .active else {
+            result(nil)
+            return
           }
-          DispatchQueue.main.async { result(lines) }
+          CaptionVision.queue.async {
+            let lines = autoreleasepool { CaptionVision.lines(frame) }
+            DispatchQueue.main.async { result(lines) }
+          }
         }
       case "speak":
         if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
           self.speak(
             text,
-            language: args["language"] as? String ?? "",
             ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
           )
         }
@@ -762,7 +766,7 @@ private final class IOSCaptionSpeech: NSObject {
     synthesizer.stopSpeaking(at: .immediate)
   }
 
-  private func speak(_ text: String, language: String, ratePercent: Float) {
+  private func speak(_ text: String, ratePercent: Float) {
     halt()
     guard UIApplication.shared.applicationState == .active,
           !text.isEmpty,
@@ -770,18 +774,8 @@ private final class IOSCaptionSpeech: NSObject {
            ProcessInfo.processInfo.systemUptime >= voiceOverQuietUntil)
     else { return }
 
-    var lang = language.replacingOccurrences(of: "_", with: "-")
-    if lang.hasPrefix("ai-") { lang.removeFirst(3) }
-    switch lang.lowercased() {
-    case "zh", "zh-hans": lang = "zh-CN"
-    case "zh-hant": lang = "zh-TW"
-    case "yue": lang = "yue-HK"
-    default: break
-    }
     let utterance = AVSpeechUtterance(string: text)
-    if !lang.isEmpty {
-      utterance.voice = AVSpeechSynthesisVoice(language: lang)
-    }
+    utterance.voice = captionVoice
     // The iPhone test did not inherit the rotor rate. Use the explicit rate.
     let boundedPercent = ratePercent.isFinite ? min(max(ratePercent, 50), 200) : 150
     utterance.rate = min(
