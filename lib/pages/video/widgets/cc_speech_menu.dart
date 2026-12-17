@@ -3,12 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 /// Keep the normal PopupMenuItem tap and merge the custom action into it.
-PopupMenuItem<void> ccSpeechMenuItem({
+PopupMenuItem<dynamic> ccSpeechMenuItem({
   required bool enabled,
   required int rate,
   required VoidCallback toggle,
   required VoidCallback adjust,
-}) => PopupMenuItem<void>(
+}) => PopupMenuItem<dynamic>(
   onTap: toggle,
   child: Builder(
     builder: (context) {
