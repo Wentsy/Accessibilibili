@@ -669,8 +669,12 @@ private final class IOSCaptionSpeech: NSObject {
       guard let self else { result(nil); return }
       switch call.method {
       case "speak":
-        if let args = call.arguments as? [String: String], let text = args["text"] {
-          self.speak(text, language: args["language"] ?? "")
+        if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
+          self.speak(
+            text,
+            language: args["language"] as? String ?? "",
+            ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
+          )
         }
         result(nil)
       case "stop":
@@ -705,7 +709,7 @@ private final class IOSCaptionSpeech: NSObject {
     synthesizer.stopSpeaking(at: .immediate)
   }
 
-  private func speak(_ text: String, language: String) {
+  private func speak(_ text: String, language: String, ratePercent: Float) {
     halt()
     guard UIApplication.shared.applicationState == .active,
           !text.isEmpty,
@@ -725,9 +729,12 @@ private final class IOSCaptionSpeech: NSObject {
     if !lang.isEmpty {
       utterance.voice = AVSpeechSynthesisVoice(language: lang)
     }
-    // Use the current VoiceOver speaking preferences instead of guessing a rate.
-    // Without VoiceOver, keep the track voice and the existing default rate.
-    utterance.prefersAssistiveTechnologySettings = UIAccessibility.isVoiceOverRunning
+    // The iPhone test did not inherit the rotor rate. Use the explicit rate.
+    let boundedPercent = ratePercent.isFinite ? min(max(ratePercent, 50), 200) : 150
+    utterance.rate = min(
+      AVSpeechUtteranceMaximumSpeechRate,
+      max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * boundedPercent / 100)
+    )
     synthesizer.speak(utterance)
   }
 }

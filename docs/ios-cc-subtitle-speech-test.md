@@ -20,12 +20,13 @@ available Bilibili caption track. This test does not use OCR or audio transcript
   Focus must not move because of captions; changing accessibility focus should
   interrupt the caption rather than compete with navigation speech. Check audio
   overlap and intelligibility with VoiceOver and the video's own audio.
-- With VoiceOver on, replay the same CC line at two noticeably different
-  VoiceOver speaking rates (use the rotor or VoiceOver settings). Confirm each
-  new cue follows the changed rate without changing video speed or reopening
-  the app. Listen to a cue in another language as well: the system may prefer
-  the VoiceOver voice when its settings take priority. Turn VoiceOver off and
-  confirm the caption still uses its ordinary speech rate and track voice.
+- Find the single **字幕朗讀** row with VoiceOver. The default double-tap
+  still toggles. With Actions active, swipe up or down to **調整語速**,
+  then double-tap to open the rate dialog. For touch, long-press the same row.
+- The slider should announce its percentage and respond to VoiceOver's
+  adjustable gestures. Compare the same CC line at 100% and 190%.
+  Verify that Cancel discards the change, Done saves it across relaunch,
+  and video speed stays unchanged.
 - Test a video with no CC track, a video with only text burned into the picture,
   and downloaded video. None requires screen capture. Turn speech off while a
   cue is playing and confirm it stops. Reopen the app and check the saved state.

@@ -182,6 +182,7 @@ abstract final class SettingBoxKey {
       uiScale = 'uiScale';
 
   static const String ccSubtitleSpeech = 'ccSubtitleSpeech';
+  static const String ccSubtitleSpeechRate = 'ccSubtitleSpeechRate';
 
   static const String subtitlePreferenceV2 = 'subtitlePreferenceV2',
       enableDragSubtitle = 'enableDragSubtitle',

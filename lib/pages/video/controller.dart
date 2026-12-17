@@ -1085,6 +1085,11 @@ class VideoDetailController extends GetxController
     return request;
   }
 
+  int get ccSpeechRate => plPlayerController.ccSpeechRate;
+
+  Future<void> setCcSpeechRate(int rate) =>
+      plPlayerController.setCcSpeechRate(rate);
+
   Future<void> toggleCcSpeech() async {
     if (!Platform.isIOS) return;
     final enabled = !ccSpeechEnabled;

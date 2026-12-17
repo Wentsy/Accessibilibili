@@ -20,6 +20,7 @@ import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/sponsor_block/block_mixin.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_output.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_rate.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/double_tap_type.dart';
@@ -91,8 +92,20 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   bool hasToasted = false;
   final RxBool isSeeking = false.obs;
 
-  final _ccSpeech = CcSpeechTimeline(
-    speak: (text, language) => unawaited(CcSpeechOutput.speak(text, language)),
+  int get ccSpeechRate =>
+      CcSpeechRate.normalize(setting.get(SettingBoxKey.ccSubtitleSpeechRate));
+
+  Future<void> setCcSpeechRate(int rate) async {
+    final normalized = CcSpeechRate.normalize(rate);
+    if (normalized == ccSpeechRate) return;
+    final saved = setting.put(SettingBoxKey.ccSubtitleSpeechRate, normalized);
+    _ccSpeech.silence();
+    await saved;
+  }
+
+  late final _ccSpeech = CcSpeechTimeline(
+    speak: (text, language) =>
+        unawaited(CcSpeechOutput.speak(text, language, ccSpeechRate)),
     stop: () => unawaited(CcSpeechOutput.stop()),
   );
   String? _ccSpeechOwner;
