@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 import 'dart:math' show min;
 import 'dart:ui';
 
@@ -50,6 +51,8 @@ import 'package:PiliPlus/plugin/pl_player/controller.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/models/heart_beat_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/chinese_caption.dart';
 import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/services/download/photo_export.dart';
 import 'package:PiliPlus/models_new/video/video_detail/page.dart'
@@ -63,7 +66,9 @@ import 'package:PiliPlus/utils/page_utils.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
 import 'package:PiliPlus/utils/playback_startup.dart';
 import 'package:PiliPlus/utils/storage.dart';
+import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/storage_pref.dart';
+import 'package:PiliPlus/utils/subtitle_utils.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:PiliPlus/utils/utils.dart';
 import 'package:PiliPlus/utils/video_utils.dart';
@@ -71,7 +76,7 @@ import 'package:collection/collection.dart';
 import 'package:dio/dio.dart' show Options;
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart'
     show ExtendedNestedScrollViewState;
-import 'package:flutter/foundation.dart' show kDebugMode;
+import 'package:flutter/foundation.dart' show compute, kDebugMode;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:flutter_volume_controller/flutter_volume_controller.dart';
 import 'package:get/get.dart';
@@ -779,7 +784,12 @@ class VideoDetailController extends GetxController
 
     if (!isFileSource) {
       if (vttSubtitlesIndex.value == -1) {
-        _queryPlayInfo();
+        final source = (bvid, cid.value);
+        unawaited(_queryPlayInfo().whenComplete(() {
+          if (isClosed || source != (bvid, cid.value)) return;
+          _captionInfoReady = true;
+          if (subtitles.isEmpty) unawaited(_refreshCcSpeech());
+        }));
       }
 
       if (plPlayerController.showDmChart && dmTrend.value == null) {
@@ -1056,40 +1066,138 @@ class VideoDetailController extends GetxController
   late final showVP = true.obs;
   late final viewPointList = <ViewPointSegment>[].obs;
 
-  // 设定字幕轨道
-  Future<void> setSubtitle(int index) async {
-    if (index <= 0) {
-      await plPlayerController.videoPlayerController?.setSubtitleTrack(.no());
-      vttSubtitlesIndex.value = index;
+  final Map<String, Future<List<dynamic>?>> _subtitleBodies = {};
+  int _subtitleRequest = 0;
+  bool _captionInfoReady = false;
+  int _ccSpeechRequest = 0;
+  bool _ccSpeechPageActive = true;
+
+  bool get ccSpeechEnabled =>
+      Platform.isIOS &&
+      setting.get(SettingBoxKey.ccSubtitleSpeech, defaultValue: false) == true;
+
+  Future<List<dynamic>?> _subtitleBody(String url) {
+    final cached = _subtitleBodies[url];
+    if (cached != null) return cached;
+
+    // Share one download with the visual subtitle track. Failed requests can
+    // be retried; don't evict a new request from a previous video's callback.
+    final request = VideoHttp.getSubtitleBody(url).catchError((Object _) => null);
+    _subtitleBodies[url] = request;
+    unawaited(request.then((body) {
+      if (body == null && identical(_subtitleBodies[url], request)) {
+        _subtitleBodies.remove(url);
+      }
+    }));
+    return request;
+  }
+
+  int get ccSpeechRate => plPlayerController.ccSpeechRate;
+
+  Future<void> setCcSpeechRate(int rate) =>
+      plPlayerController.setCcSpeechRate(rate);
+
+  Future<void> toggleCcSpeech() async {
+    if (!Platform.isIOS) return;
+    final enabled = !ccSpeechEnabled;
+    final save = setting.put(SettingBoxKey.ccSubtitleSpeech, enabled);
+    if (!enabled) {
+      _clearCcSpeech();
+    }
+    await save;
+    if (enabled && !isClosed) {
+      await _refreshCcSpeech(notifyUnavailable: true);
+    }
+  }
+
+  void setCcSpeechPageActive(bool active) {
+    _ccSpeechPageActive = active;
+    if (active) {
+      unawaited(_refreshCcSpeech());
+    } else {
+      _clearCcSpeech();
+    }
+  }
+
+  void _clearCcSpeech() {
+    _ccSpeechRequest++;
+    plPlayerController.clearCcSpeech(heroTag);
+  }
+
+  Future<void> _refreshCcSpeech({
+    bool notifyUnavailable = false,
+    int? track,
+  }) async {
+    if (!Platform.isIOS) return;
+    _clearCcSpeech();
+    if (!ccSpeechEnabled || !_ccSpeechPageActive) return;
+    final request = _ccSpeechRequest;
+    final part = cid.value;
+    final selected = track ?? vttSubtitlesIndex.value;
+    if (!isFileSource && !_captionInfoReady && subtitles.isEmpty) return;
+    bool current() => !isClosed && request == _ccSpeechRequest &&
+        part == cid.value && ccSpeechEnabled && _ccSpeechPageActive;
+    // Speech selection is independent of the visible subtitle track.
+    final tracks = <Subtitle>{
+      if (selected > 0 && selected <= subtitles.length) subtitles[selected - 1],
+      ...subtitles,
+    };
+    for (final sub in tracks) {
+      final url = sub.subtitleUrl;
+      if (url == null || url.isEmpty || !ChineseCaption.language(sub.lan)) continue;
+      final body = await _subtitleBody(url);
+      if (!current()) return;
+      if (body == null) continue;
+      final cues = CcSpeechCue.fromBilibili(body, chineseOnly: true);
+      if (cues.isEmpty) continue;
+      plPlayerController.setCcSpeechTrack(heroTag, part, cues, sub.lan);
       return;
     }
-
-    Future<void> setSub(({bool isData, String id}) subtitle) async {
-      final sub = subtitles[index - 1];
-
-      String subUri = subtitle.id;
-      if (subtitle.isData) {
-        subUri = 'memory://$subUri';
-      }
-      await plPlayerController.videoPlayerController?.setSubtitleTrack(
-        SubtitleTrack(subUri, sub.lanDoc, sub.lan, uri: true),
-      );
-      vttSubtitlesIndex.value = index;
+    if (!current()) return;
+    plPlayerController.enableCaptionOcr(heroTag, part);
+    if (notifyUnavailable) {
+      SmartDialog.showToast('沒有可用的中文 CC 字幕，已開啟畫面中文辨識');
     }
+  }
 
+  // 设定字幕轨道
+  Future<void> setSubtitle(int index) async {
+    final request = ++_subtitleRequest;
+    bool current() => !isClosed && request == _subtitleRequest;
+    _clearCcSpeech();
+    if (index <= 0) {
+      await plPlayerController.videoPlayerController?.setSubtitleTrack(.no());
+      if (current()) {
+        vttSubtitlesIndex.value = index;
+        unawaited(_refreshCcSpeech(track: index));
+      }
+      return;
+    }
+    if (index > subtitles.length) return;
+    final sub = subtitles[index - 1];
     var subtitle = vttSubtitles[index - 1];
     if (subtitle == null) {
-      final result = await VideoHttp.getSubtitles(
-        subtitles[index - 1].subtitleUrl!,
-      );
-      if (!isClosed && result != null) {
-        subtitle = (isData: true, id: result);
-        vttSubtitles[index - 1] = subtitle;
-      } else {
+      final url = sub.subtitleUrl;
+      final body = url == null ? null : await _subtitleBody(url);
+      if (!current()) return;
+      if (body == null) {
+        unawaited(_refreshCcSpeech(track: index));
         return;
       }
+      final vtt = await compute<List, String>(SubtitleUtils.json2Vtt, body);
+      if (!current()) return;
+      subtitle = (isData: true, id: vtt);
+      vttSubtitles[index - 1] = subtitle;
     }
-    await setSub(subtitle);
+
+    final uri = subtitle.isData ? 'memory://${subtitle.id}' : subtitle.id;
+    await plPlayerController.videoPlayerController?.setSubtitleTrack(
+      SubtitleTrack(uri, sub.lanDoc, sub.lan, uri: true),
+    );
+    if (current()) {
+      vttSubtitlesIndex.value = index;
+      unawaited(_refreshCcSpeech(track: index));
+    }
   }
 
   // interactive video
@@ -1123,6 +1231,9 @@ class VideoDetailController extends GetxController
   late bool continuePlayingPart = Pref.continuePlayingPart;
 
   Future<void> _queryPlayInfo() async {
+    final source = (bvid, cid.value);
+    bool current() => !isClosed && source == (bvid, cid.value);
+    _subtitleBodies.clear();
     vttSubtitles.clear();
     vttSubtitlesIndex.value = 0;
     if (plPlayerController.showViewPoints) {
@@ -1134,6 +1245,7 @@ class VideoDetailController extends GetxController
       seasonId: seasonId,
       epId: epId,
     );
+    if (!current()) return;
     if (res case Success(:final response)) {
       // interactive video
       if (isUgc && graphVersion == null) {
@@ -1183,6 +1295,7 @@ class VideoDetailController extends GetxController
         _setSubtitle(sub);
       } else if (!Accounts.main.isLogin) {
         final res = await DmGrpc.dmView(aid, cid.value);
+        if (!current()) return;
         if (res case Success(:final response)) {
           if (response.hasSubtitle() &&
               response.subtitle.subtitles.isNotEmpty) {
@@ -1211,6 +1324,7 @@ class VideoDetailController extends GetxController
   }
 
   Future<void> _setSubtitle(List<Subtitle> sub) async {
+    final source = (bvid, cid.value);
     subtitles.value = sub;
     final idx = switch (Pref.subtitlePreferenceV2) {
       .off => 0,
@@ -1223,7 +1337,7 @@ class VideoDetailController extends GetxController
             ? 1
             : 0,
     };
-    await setSubtitle(idx);
+    if (!isClosed && source == (bvid, cid.value)) await setSubtitle(idx);
   }
 
   void updateMediaListHistory(int aid) {
@@ -1263,6 +1377,9 @@ class VideoDetailController extends GetxController
 
   @override
   void onClose() {
+    _subtitleRequest++;
+    _clearCcSpeech();
+    _subtitleBodies.clear();
     plPlayerController.restoreVideoSpeed(heroTag);
     cid.close();
     if (isFileSource) {
@@ -1295,6 +1412,10 @@ class VideoDetailController extends GetxController
     savedDanmaku = null;
 
     // subtitle
+    _captionInfoReady = false;
+    _subtitleRequest++;
+    _clearCcSpeech();
+    _subtitleBodies.clear();
     subtitles.clear();
     vttSubtitlesIndex.value = -1;
     vttSubtitles.clear();

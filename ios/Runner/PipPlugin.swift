@@ -13,6 +13,32 @@ import UIKit
 final class PipPlugin: NSObject, FlutterPlugin {
   private static let channelName = "com.example.piliplus/pip"
 
+  // Same main-thread frame notification as PiP, without starting a PiP session.
+  // Read only after render has released the texture lock. Never wait for mpv.
+  private static var pendingCaption: (id: Int64, token: UUID, reply: (CVPixelBuffer?) -> Void)?
+
+  static func nextCaptionFrame(_ id: Int64, reply: @escaping (CVPixelBuffer?) -> Void) {
+    guard pendingCaption == nil, TextureTracker.texture(for: id) != nil else {
+      reply(nil)
+      return
+    }
+    let token = UUID()
+    pendingCaption = (id, token, reply)
+    // Playback can pause or switch sources before the next frame arrives.
+    DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(350)) {
+      guard let pending = pendingCaption, pending.token == token else { return }
+      pendingCaption = nil
+      pending.reply(nil)
+    }
+  }
+
+  private static func deliverCaptionFrame(_ id: Int64) {
+    guard let pending = pendingCaption, pending.id == id else { return }
+    pendingCaption = nil
+    let texture = TextureTracker.texture(for: id)
+    pending.reply(texture?.copyPixelBuffer()?.takeRetainedValue())
+  }
+
   static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(
       name: channelName,
@@ -36,6 +62,7 @@ final class PipPlugin: NSObject, FlutterPlugin {
     self.channel = channel
     super.init()
     TextureTracker.onFrameAvailable = { [weak self] textureId in
+      PipPlugin.deliverCaptionFrame(textureId)
       guard #available(iOS 15.0, *), let session = self?.session,
         session.textureId == textureId
       else { return }

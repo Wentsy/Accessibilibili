@@ -181,6 +181,9 @@ abstract final class SettingBoxKey {
       showTrayIcon = 'showTrayIcon',
       uiScale = 'uiScale';
 
+  static const String ccSubtitleSpeech = 'ccSubtitleSpeech';
+  static const String ccSubtitleSpeechRate = 'ccSubtitleSpeechRate';
+
   static const String subtitlePreferenceV2 = 'subtitlePreferenceV2',
       enableDragSubtitle = 'enableDragSubtitle',
       subtitlePaddingH = 'subtitlePaddingH',

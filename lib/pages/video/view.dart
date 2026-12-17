@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 import 'dart:math';
 
@@ -54,6 +55,7 @@ import 'package:PiliPlus/pages/video/related/view.dart';
 import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/view.dart';
 import 'package:PiliPlus/pages/video/view_point/view.dart';
+import 'package:PiliPlus/pages/video/widgets/cc_speech_menu.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/pages/video/widgets/intro_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
@@ -356,6 +358,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   @override
   void dispose() {
+    videoDetailController.setCcSpeechPageActive(false);
     plPlayerController
       ?..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);
@@ -409,6 +412,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     introController.cancelTimer();
 
     videoDetailController
+      ..setCcSpeechPageActive(false)
       ..videoState.value = false
       ..cancelBlockListener()
       ..playerStatus = plPlayerController?.playerStatus
@@ -432,6 +436,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
 
     isShowing = true;
+    videoDetailController.setCcSpeechPageActive(true);
 
     addObserverMobile(this);
 
@@ -1258,6 +1263,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
   }
 
+  Future<void> _chooseCcSpeechRate() async {
+    if (!mounted) return;
+    final detail = videoDetailController;
+    final rate = await showCcSpeechRateDialog(context, detail.ccSpeechRate);
+    if (rate != null && mounted) await detail.setCcSpeechRate(rate);
+  }
+
   List<PopupMenuEntry> _videoMenuItems(BuildContext context) => [
       PopupMenuItem(
         onTap: _chooseCurrentVideoSpeed,
@@ -1267,6 +1279,13 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         PopupMenuItem(
           onTap: () => videoDetailController.onSaveToPhotos(this.context),
           child: const Text('保存到相簿'),
+        ),
+      if (Platform.isIOS)
+        ccSpeechMenuItem(
+          enabled: videoDetailController.ccSpeechEnabled,
+          rate: videoDetailController.ccSpeechRate,
+          toggle: () => unawaited(videoDetailController.toggleCcSpeech()),
+          adjust: () => unawaited(_chooseCcSpeechRate()),
         ),
       PopupMenuItem(
         onTap: () => Get.toNamed('/download'),

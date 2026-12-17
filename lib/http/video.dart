@@ -900,12 +900,17 @@ abstract final class VideoHttp {
     }
   }
 
+  static Future<List<dynamic>?> getSubtitleBody(String subtitleUrl) async {
+    final res = await Request().get("https:$subtitleUrl");
+    final body = res.data?['body'];
+    return body is List<dynamic> ? body : null;
+  }
+
   static Future<String?> getSubtitles(
     String subtitleUrl, {
     SubtitleFormat format = .vtt,
   }) async {
-    final res = await Request().get("https:$subtitleUrl");
-    if (res.data?['body'] case List list) {
+    if (await getSubtitleBody(subtitleUrl) case final List list) {
       switch (format) {
         case .json:
           throw UnimplementedError();

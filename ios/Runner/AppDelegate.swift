@@ -1,3 +1,6 @@
+import AVFoundation
+import Vision
+import CoreImage
 import Flutter
 import UIKit
 
@@ -653,11 +656,142 @@ private final class IOSTextLinkRotor {
   }
 }
 
+/// Materialize just the subtitle strip before mpv recycles its video surface.
+private enum CaptionVision {
+  static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
+  private static let context = CIContext(options: [.cacheIntermediates: false])
+
+  static func lines(_ frame: CVPixelBuffer) -> [String] {
+    let source = CIImage(cvPixelBuffer: frame)
+    let bounds = source.extent
+    guard bounds.width > 0, bounds.height > 0 else { return [] }
+    // Core Image uses a lower-left origin.
+    let strip = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
+                       height: ceil(bounds.height * 0.32))
+    let scale = min(1, 960 / bounds.width)
+    let cropped = source.cropped(to: strip).transformed(
+      by: CGAffineTransform(scaleX: scale, y: scale)
+    )
+    guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
+    else { return [] }
+
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["zh-Hans", "zh-Hant"]
+    request.usesLanguageCorrection = false
+    request.minimumTextHeight = 0.045
+    do {
+      try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    } catch { return [] }
+    // Typical subtitles are centered. Avoid corner logos and tiny credits.
+    let observations = (request.results ?? []).filter {
+      abs($0.boundingBox.midX - 0.5) <= 0.20 && $0.boundingBox.height < 0.48
+    }.sorted { $0.boundingBox.midY > $1.boundingBox.midY }
+    var lines: [String] = []
+    for observation in observations {
+      guard let candidate = observation.topCandidates(1).first,
+            candidate.confidence >= 0.45 else { continue }
+      lines.append(candidate.string)
+    }
+    return lines
+  }
+}
+
+/// Caption speech is independent of accessibility announcements and does not
+/// move focus. Yield to VoiceOver when the user navigates to another element.
+private final class IOSCaptionSpeech: NSObject {
+  private let channel: FlutterMethodChannel
+  private let synthesizer = AVSpeechSynthesizer()
+  private lazy var captionVoice = AVSpeechSynthesisVoice(language: "zh-CN")
+  private var voiceOverQuietUntil: TimeInterval = 0
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "accessibilibili/cc_speech", binaryMessenger: messenger)
+    super.init()
+    synthesizer.usesApplicationAudioSession = true
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(nil); return }
+      switch call.method {
+      case "recognize":
+        guard UIApplication.shared.applicationState == .active,
+              let textureID = (call.arguments as? NSNumber)?.int64Value
+        else { result(nil); return }
+        PipPlugin.nextCaptionFrame(textureID) { frame in
+          guard let frame, UIApplication.shared.applicationState == .active else {
+            result(nil)
+            return
+          }
+          CaptionVision.queue.async {
+            let lines = autoreleasepool { CaptionVision.lines(frame) }
+            DispatchQueue.main.async { result(lines) }
+          }
+        }
+      case "speak":
+        if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
+          self.speak(
+            text,
+            ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
+          )
+        }
+        result(nil)
+      case "stop":
+        self.halt()
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    let notifications = NotificationCenter.default
+    notifications.addObserver(
+      self, selector: #selector(focusChanged(_:)),
+      name: UIAccessibility.elementFocusedNotification, object: nil
+    )
+    notifications.addObserver(
+      self, selector: #selector(leaveForeground(_:)),
+      name: UIApplication.willResignActiveNotification, object: nil
+    )
+  }
+
+  @objc private func focusChanged(_ notification: Notification) {
+    guard UIAccessibility.isVoiceOverRunning else { return }
+    voiceOverQuietUntil = ProcessInfo.processInfo.systemUptime + 1.2
+    halt()
+  }
+
+  @objc private func leaveForeground(_ notification: Notification) {
+    halt()
+  }
+
+  private func halt() {
+    synthesizer.stopSpeaking(at: .immediate)
+  }
+
+  private func speak(_ text: String, ratePercent: Float) {
+    halt()
+    guard UIApplication.shared.applicationState == .active,
+          !text.isEmpty,
+          (!UIAccessibility.isVoiceOverRunning ||
+           ProcessInfo.processInfo.systemUptime >= voiceOverQuietUntil)
+    else { return }
+
+    let utterance = AVSpeechUtterance(string: text)
+    utterance.voice = captionVoice
+    // The iPhone test did not inherit the rotor rate. Use the explicit rate.
+    let boundedPercent = ratePercent.isFinite ? min(max(ratePercent, 50), 200) : 150
+    utterance.rate = min(
+      AVSpeechUtteranceMaximumSpeechRate,
+      max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * boundedPercent / 100)
+    )
+    synthesizer.speak(utterance)
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var accessibilityChannel: FlutterMethodChannel?
   private var videoPhotoExporter: VideoPhotoExporter?
   private var textLinkRotor: IOSTextLinkRotor?
+  private var captionSpeech: IOSCaptionSpeech?
 
   override func application(
     _ application: UIApplication,
@@ -674,6 +808,7 @@ private final class IOSTextLinkRotor {
     }
     textLinkRotor = IOSTextLinkRotor(messenger: engineBridge.applicationRegistrar.messenger())
     videoPhotoExporter = VideoPhotoExporter(messenger: engineBridge.applicationRegistrar.messenger())
+    captionSpeech = IOSCaptionSpeech(messenger: engineBridge.applicationRegistrar.messenger())
 
     if let registrar = engineBridge.pluginRegistry.registrar(
       forPlugin: "AccessibilibiliRichTextEditor"
