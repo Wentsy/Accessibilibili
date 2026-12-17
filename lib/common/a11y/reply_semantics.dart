@@ -22,6 +22,7 @@ class ReplyA11ySemantics extends StatelessWidget {
     required this.replyItem,
     required this.child,
     required this.label,
+    this.spokenLabel,
     this.onTap,
     this.videoController,
     this.onTapHint,
@@ -34,6 +35,7 @@ class ReplyA11ySemantics extends StatelessWidget {
   final VideoDetailController? videoController;
   final Widget child;
   final String label;
+  final String? spokenLabel;
   final VoidCallback? onTap;
   final ValueChanged<BuildContext> onMore;
   final String? onTapHint;
@@ -103,9 +105,15 @@ class ReplyA11ySemantics extends StatelessWidget {
     final displayLabel = replyDisplayText(
       label, hasPictures: replyItem.content.pictures.isNotEmpty,
     );
-    final semanticsLabel = commentTime.isEmpty
+    final readingLabel = spokenLabel == null
         ? displayLabel
-        : '$displayLabel，$commentTime評論';
+        : replyDisplayText(
+            spokenLabel!,
+            hasPictures: replyItem.content.pictures.isNotEmpty,
+          );
+    final semanticsLabel = commentTime.isEmpty
+        ? readingLabel
+        : '$readingLabel，$commentTime評論';
     void showMore() => onMore(context);
     final nativeReading = useIosReplyReading(context);
     final prefix = nativeReading ? 'a11y-list-reply' : 'a11y-read-reply';
