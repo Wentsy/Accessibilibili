@@ -1,3 +1,4 @@
+import AVFoundation
 import Flutter
 import UIKit
 
@@ -653,11 +654,87 @@ private final class IOSTextLinkRotor {
   }
 }
 
+/// Caption speech is independent of accessibility announcements and does not
+/// move focus. Yield to VoiceOver when the user navigates to another element.
+private final class IOSCaptionSpeech: NSObject {
+  private let channel: FlutterMethodChannel
+  private let synthesizer = AVSpeechSynthesizer()
+  private var voiceOverQuietUntil: TimeInterval = 0
+
+  init(messenger: FlutterBinaryMessenger) {
+    channel = FlutterMethodChannel(name: "accessibilibili/cc_speech", binaryMessenger: messenger)
+    super.init()
+    synthesizer.usesApplicationAudioSession = true
+    channel.setMethodCallHandler { [weak self] call, result in
+      guard let self else { result(nil); return }
+      switch call.method {
+      case "speak":
+        if let args = call.arguments as? [String: String], let text = args["text"] {
+          self.speak(text, language: args["language"] ?? "")
+        }
+        result(nil)
+      case "stop":
+        self.halt()
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
+    }
+    let notifications = NotificationCenter.default
+    notifications.addObserver(
+      self, selector: #selector(focusChanged(_:)),
+      name: UIAccessibility.elementFocusedNotification, object: nil
+    )
+    notifications.addObserver(
+      self, selector: #selector(leaveForeground(_:)),
+      name: UIApplication.willResignActiveNotification, object: nil
+    )
+  }
+
+  @objc private func focusChanged(_ notification: Notification) {
+    guard UIAccessibility.isVoiceOverRunning else { return }
+    voiceOverQuietUntil = ProcessInfo.processInfo.systemUptime + 1.2
+    halt()
+  }
+
+  @objc private func leaveForeground(_ notification: Notification) {
+    halt()
+  }
+
+  private func halt() {
+    synthesizer.stopSpeaking(at: .immediate)
+  }
+
+  private func speak(_ text: String, language: String) {
+    halt()
+    guard UIApplication.shared.applicationState == .active,
+          !text.isEmpty,
+          (!UIAccessibility.isVoiceOverRunning ||
+           ProcessInfo.processInfo.systemUptime >= voiceOverQuietUntil)
+    else { return }
+
+    var lang = language.replacingOccurrences(of: "_", with: "-")
+    if lang.hasPrefix("ai-") { lang.removeFirst(3) }
+    switch lang.lowercased() {
+    case "zh", "zh-hans": lang = "zh-CN"
+    case "zh-hant": lang = "zh-TW"
+    case "yue": lang = "yue-HK"
+    default: break
+    }
+    let utterance = AVSpeechUtterance(string: text)
+    if !lang.isEmpty {
+      utterance.voice = AVSpeechSynthesisVoice(language: lang)
+    }
+    synthesizer.speak(utterance)
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
   private var accessibilityChannel: FlutterMethodChannel?
   private var videoPhotoExporter: VideoPhotoExporter?
   private var textLinkRotor: IOSTextLinkRotor?
+  private var captionSpeech: IOSCaptionSpeech?
 
   override func application(
     _ application: UIApplication,
@@ -674,6 +751,7 @@ private final class IOSTextLinkRotor {
     }
     textLinkRotor = IOSTextLinkRotor(messenger: engineBridge.applicationRegistrar.messenger())
     videoPhotoExporter = VideoPhotoExporter(messenger: engineBridge.applicationRegistrar.messenger())
+    captionSpeech = IOSCaptionSpeech(messenger: engineBridge.applicationRegistrar.messenger())
 
     if let registrar = engineBridge.pluginRegistry.registrar(
       forPlugin: "AccessibilibiliRichTextEditor"

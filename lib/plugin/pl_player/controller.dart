@@ -19,6 +19,8 @@ import 'package:PiliPlus/models_new/video/video_shot/data.dart';
 import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/sponsor_block/block_mixin.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_output.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_status.dart';
 import 'package:PiliPlus/plugin/pl_player/models/double_tap_type.dart';
 import 'package:PiliPlus/plugin/pl_player/models/duration.dart';
@@ -88,6 +90,33 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   Duration? seekToPos;
   bool hasToasted = false;
   final RxBool isSeeking = false.obs;
+
+  final _ccSpeech = CcSpeechTimeline(
+    speak: (text, language) => unawaited(CcSpeechOutput.speak(text, language)),
+    stop: () => unawaited(CcSpeechOutput.stop()),
+  );
+  String? _ccSpeechOwner;
+  int? _ccSpeechCid;
+  int _ccSeekDepth = 0;
+  int _ccSourceGeneration = 0;
+
+  void setCcSpeechTrack(
+    String owner,
+    int? cid,
+    List<CcSpeechCue> cues,
+    String language,
+  ) {
+    if (!Platform.isIOS || _ccSpeechOwner != owner || _ccSpeechCid != cid) {
+      return;
+    }
+    _ccSpeech.setTrack(cues, language);
+  }
+
+  void clearCcSpeech(String owner) {
+    if (Platform.isIOS && _ccSpeechOwner == owner) {
+      _ccSpeech.setTrack(const [], '');
+    }
+  }
 
   final RxInt position = RxInt(0);
   final RxInt seekPosition = RxInt(0);
@@ -766,6 +795,11 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }) async {
     try {
       _processing = true;
+      _ccSpeech.setTrack(const [], '');
+      _ccSpeechOwner = videoPageTag;
+      _ccSpeechCid = cid;
+      _ccSourceGeneration++;
+      _ccSeekDepth = 0;
       _liveReconnect.cancel();
       _liveWantsPlay = false;
       if (_liveReconnect.isRunning) {
@@ -1100,6 +1134,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
           }
         } else {
           playerStatus = .paused;
+          _ccSpeech.silence();
           _startWakeLockTimer();
           _disableAutoEnterPip();
           _updateIOSPip();
@@ -1123,6 +1158,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             _syncBufferingRecovery();
           }
           playerStatus = .completed;
+          _ccSpeech.silence();
 
           for (final element in _statusListeners) {
             element(.completed);
@@ -1134,6 +1170,18 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
       /// position
       stream.position.listen((Duration position) {
+        if (Platform.isIOS && _ccSpeechOwner != null) {
+          final state = player.state;
+          _ccSpeech.update(
+            position,
+            playing: state.playing &&
+                !state.completed &&
+                !isBuffering.value &&
+                !_processing &&
+                _ccSeekDepth == 0 &&
+                !isSeeking.value,
+          );
+        }
         final posInSeconds = position.inSeconds;
 
         if (isLive &&
@@ -1168,6 +1216,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }),
       stream.buffering.listen((bool buffering) {
         isBuffering.value = buffering;
+        if (buffering) _ccSpeech.silence();
         _syncBufferingRecovery();
         if (!playerStatus.isCompleted) {
           _stopWakeLockTimer();
@@ -1256,16 +1305,21 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   Future<void> seek(Duration position, {bool isSeek = false}) async {
-    if (isSeek) {
-      /// 拖动进度条调节时，不等待第一帧，防止抖动
-      await _videoPlayerController?.stream.buffer.first;
-    }
-    danmakuController?.clear();
+    final generation = _ccSourceGeneration;
+    _ccSeekDepth++;
+    _ccSpeech.silence();
     try {
+      if (isSeek) {
+        /// 拖动进度条调节时，不等待第一帧，防止抖动
+        await _videoPlayerController?.stream.buffer.first;
+      }
+      danmakuController?.clear();
       await _videoPlayerController?.seek(position);
       _updateIOSPip(position);
     } catch (e) {
       if (kDebugMode) debugPrint('seek failed: $e');
+    } finally {
+      if (generation == _ccSourceGeneration) _ccSeekDepth--;
     }
   }
 
@@ -1427,6 +1481,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
   /// 暂停播放
   Future<void> pause({bool notify = true, bool isInterrupt = false}) async {
+    _ccSpeech.silence();
     _liveWantsPlay = false;
     _liveReconnect.cancel();
     _bufferingWantsPlay = false;
@@ -1458,6 +1513,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   }
 
   void onSeekStart(int seekFrom) {
+    _ccSpeech.silence();
     seekPosition.value = seekFrom;
     isSeeking.value = true;
   }
@@ -1856,6 +1912,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
 
     _playerCount = 0;
+    _ccSpeech.setTrack(const [], '');
+    _ccSpeechOwner = null;
+    _ccSpeechCid = null;
     _liveWantsPlay = false;
     _liveReconnect.cancel();
     _bufferingWantsPlay = false;

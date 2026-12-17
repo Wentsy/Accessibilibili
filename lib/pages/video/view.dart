@@ -1,5 +1,6 @@
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
+import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
 import 'dart:math';
 
@@ -356,6 +357,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   @override
   void dispose() {
+    videoDetailController.setCcSpeechPageActive(false);
     plPlayerController
       ?..removeStatusLister(playerListener)
       ..removePositionListener(positionListener);
@@ -409,6 +411,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     introController.cancelTimer();
 
     videoDetailController
+      ..setCcSpeechPageActive(false)
       ..videoState.value = false
       ..cancelBlockListener()
       ..playerStatus = plPlayerController?.playerStatus
@@ -432,6 +435,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
 
     isShowing = true;
+    videoDetailController.setCcSpeechPageActive(true);
 
     addObserverMobile(this);
 
@@ -1267,6 +1271,15 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         PopupMenuItem(
           onTap: () => videoDetailController.onSaveToPhotos(this.context),
           child: const Text('保存到相簿'),
+        ),
+      if (Platform.isIOS)
+        PopupMenuItem(
+          onTap: () => unawaited(videoDetailController.toggleCcSpeech()),
+          child: Text(
+            videoDetailController.ccSpeechEnabled
+                ? '字幕朗讀：開啟'
+                : '字幕朗讀：關閉',
+          ),
         ),
       PopupMenuItem(
         onTap: () => Get.toNamed('/download'),
