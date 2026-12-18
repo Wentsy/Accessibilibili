@@ -901,8 +901,10 @@ abstract final class VideoHttp {
   }
 
   static Future<List<dynamic>?> getSubtitleBody(String subtitleUrl) async {
-    final res = await Request().get("https:$subtitleUrl");
-    final body = res.data?['body'];
+    final url = subtitleUrl.startsWith('//') ? 'https:$subtitleUrl' : subtitleUrl;
+    final res = await Request().get(url);
+    final data = res.data is String ? jsonDecode(res.data as String) : res.data;
+    final body = data is Map ? data['body'] : null;
     return body is List<dynamic> ? body : null;
   }
 

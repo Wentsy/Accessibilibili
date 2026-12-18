@@ -43,10 +43,12 @@ final class CcSpeechCue {
 
 /// Keeps speech synchronized without building an utterance backlog.
 final class CcSpeechTimeline {
-  CcSpeechTimeline({required this.speak, required this.stop});
+  CcSpeechTimeline({required this.speak, required this.stop, this.append});
 
   final void Function(String, String) speak;
   final void Function() stop;
+  final void Function(String)? append;
+  final _history = CaptionHistory();
 
   List<CcSpeechCue> _cues = const [];
   List<int> _endHighWater = const [];
@@ -64,6 +66,7 @@ final class CcSpeechTimeline {
   }
 
   void silence() {
+    _history.reset();
     if (_spoken == null) return;
     _spoken = null;
     stop();
@@ -97,6 +100,20 @@ final class CcSpeechTimeline {
     final text = active.join('。');
     if (_spoken == text) return;
     _spoken = text;
-    speak(text, _language);
+    if (append == null) {
+      speak(text, _language);
+      return;
+    }
+    // Overlapping cumulative cues may contain both a prefix and its expansion.
+    final lines = active.where(
+      (line) => !active.any((other) => other != line && other.startsWith(line)),
+    );
+    final addition = _history.update(lines.toList());
+    if (addition == null) return;
+    if (_history.continuation) {
+      append!(addition);
+    } else {
+      speak(addition, _language);
+    }
   }
 }

@@ -1069,6 +1069,8 @@ class VideoDetailController extends GetxController
   final Map<String, Future<List<dynamic>?>> _subtitleBodies = {};
   int _subtitleRequest = 0;
   bool _captionInfoReady = false;
+  bool _queriedVisualAppTracks = false;
+  String? ccSpeechSource;
   int _ccSpeechRequest = 0;
   bool _ccSpeechPageActive = true;
 
@@ -1120,6 +1122,7 @@ class VideoDetailController extends GetxController
   }
 
   void _clearCcSpeech() {
+    ccSpeechSource = null;
     _ccSpeechRequest++;
     plPlayerController.clearCcSpeech(heroTag);
   }
@@ -1142,18 +1145,40 @@ class VideoDetailController extends GetxController
       if (selected > 0 && selected <= subtitles.length) subtitles[selected - 1],
       ...subtitles,
     };
-    for (final sub in tracks) {
-      final url = sub.subtitleUrl;
-      if (url == null || url.isEmpty || !ChineseCaption.language(sub.lan)) continue;
-      final body = await _subtitleBody(url);
-      if (!current()) return;
-      if (body == null) continue;
-      final cues = CcSpeechCue.fromBilibili(body, chineseOnly: true);
-      if (cues.isEmpty) continue;
-      plPlayerController.setCcSpeechTrack(heroTag, part, cues, sub.lan);
-      return;
+    final tried = <String>{};
+    Future<bool> tryTracks(Iterable<Subtitle> candidates) async {
+      for (final sub in candidates) {
+        for (final url in sub.captionUrls) {
+          if (!current()) return false;
+          if (!tried.add(url)) continue;
+          final body = await _subtitleBody(url);
+          if (!current()) return false;
+          if (body == null) continue;
+          final cues = CcSpeechCue.fromBilibili(body, chineseOnly: true);
+          if (cues.isEmpty) continue;
+          ccSpeechSource = sub.isAi ? 'AI CC 字幕' : 'CC 字幕';
+          plPlayerController.setCcSpeechTrack(heroTag, part, cues, sub.lan);
+          return true;
+        }
+      }
+      return false;
     }
-    if (!current()) return;
+
+    bool chinese(Subtitle sub) => ChineseCaption.language(sub.lan) ||
+        RegExp(r'中文|汉语|漢語|普通话|普通話|华语|華語|简体|繁體|中英|英中').hasMatch(sub.lanDoc ?? '');
+    if (await tryTracks(tracks.where(chinese)) || !current()) return;
+    // The app subtitle list can include tracks missing from the web player.
+    if (!isFileSource && !_queriedVisualAppTracks) {
+      final extra = await _appCaptionTracks();
+      if (!current()) return;
+      if (await tryTracks(extra.where(chinese)) || !current()) return;
+      tracks.addAll(extra);
+    }
+    // A bilingual track can be tagged as English. Check actual content last.
+    final mixed = tracks.where((s) => !chinese(s) &&
+        !RegExp(r'^(ai-)?(ja|ko)(-|$)').hasMatch(s.lan.toLowerCase()));
+    if (await tryTracks(mixed) || !current()) return;
+    ccSpeechSource = '畫面辨識 OCR';
     plPlayerController.enableCaptionOcr(heroTag, part);
     if (notifyUnavailable) {
       SmartDialog.showToast('沒有可用的中文 CC 字幕，已開啟畫面中文辨識');
@@ -1177,8 +1202,13 @@ class VideoDetailController extends GetxController
     final sub = subtitles[index - 1];
     var subtitle = vttSubtitles[index - 1];
     if (subtitle == null) {
-      final url = sub.subtitleUrl;
-      final body = url == null ? null : await _subtitleBody(url);
+      List<dynamic>? body;
+      for (final url in sub.captionUrls) {
+        body = await _subtitleBody(url);
+        if (!current()) return;
+        if (body != null && body.isNotEmpty) break;
+        body = null;
+      }
       if (!current()) return;
       if (body == null) {
         unawaited(_refreshCcSpeech(track: index));
@@ -1294,33 +1324,30 @@ class VideoDetailController extends GetxController
       if (response.subtitle?.subtitles case final sub? when (sub.isNotEmpty)) {
         _setSubtitle(sub);
       } else if (!Accounts.main.isLogin) {
-        final res = await DmGrpc.dmView(aid, cid.value);
-        if (!current()) return;
-        if (res case Success(:final response)) {
-          if (response.hasSubtitle() &&
-              response.subtitle.subtitles.isNotEmpty) {
-            _setSubtitle(
-              response.subtitle.subtitles
-                  .map(
-                    (i) => Subtitle(
-                      lan: i.lan,
-                      lanDoc: i.lanDoc,
-                      subtitleUrl: i.subtitleUrl.replaceFirst(
-                        RegExp('^https?:'),
-                        '',
-                      ),
-                      isAi: i.type == .AI,
-                    ),
-                  )
-                  .toList()
-                ..sort(),
-            );
-          }
-        } else {
-          res.toast();
-        }
+        _queriedVisualAppTracks = true;
+        final extra = await _appCaptionTracks();
+        if (current() && extra.isNotEmpty) _setSubtitle(extra);
       }
     }
+  }
+
+  Future<List<Subtitle>> _appCaptionTracks() async {
+    try {
+      final res = await DmGrpc.dmView(aid, cid.value).timeout(const Duration(seconds: 3));
+      if (res case Success(:final response)) {
+        if (response.hasSubtitle()) {
+          return response.subtitle.subtitles.map((i) => Subtitle(
+            lan: i.lan,
+            lanDoc: i.lanDoc,
+            subtitleUrl: i.subtitleUrl.replaceFirst(RegExp('^https?:'), ''),
+            isAi: i.type == .AI,
+          )).toList()..sort();
+        }
+      }
+    } catch (_) {
+      // An unavailable secondary list must not prevent on-device OCR.
+    }
+    return const [];
   }
 
   Future<void> _setSubtitle(List<Subtitle> sub) async {
@@ -1413,6 +1440,7 @@ class VideoDetailController extends GetxController
 
     // subtitle
     _captionInfoReady = false;
+    _queriedVisualAppTracks = false;
     _subtitleRequest++;
     _clearCcSpeech();
     _subtitleBodies.clear();

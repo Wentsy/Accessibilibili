@@ -677,21 +677,45 @@ private enum CaptionVision {
 
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
-    request.recognitionLanguages = ["zh-Hans", "zh-Hant"]
+    request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
     request.usesLanguageCorrection = false
     request.minimumTextHeight = 0.045
     do {
       try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
     } catch { return [] }
-    // Typical subtitles are centered. Avoid corner logos and tiny credits.
-    let observations = (request.results ?? []).filter {
-      abs($0.boundingBox.midX - 0.5) <= 0.20 && $0.boundingBox.height < 0.48
-    }.sorted { $0.boundingBox.midY > $1.boundingBox.midY }
-    var lines: [String] = []
+    // Vision can split English names out of a Chinese sentence. Reassemble
+    // adjacent fragments on the same baseline before checking centering.
+    var rows: [[(box: CGRect, text: String)]] = []
+    let observations = (request.results ?? []).sorted {
+      $0.boundingBox.midY > $1.boundingBox.midY
+    }
     for observation in observations {
-      guard let candidate = observation.topCandidates(1).first,
+      let box = observation.boundingBox
+      guard box.height < 0.48, let candidate = observation.topCandidates(1).first,
             candidate.confidence >= 0.45 else { continue }
-      lines.append(candidate.string)
+      if let index = rows.firstIndex(where: { row in
+        guard let anchor = row.first?.box else { return false }
+        return abs(anchor.midY - box.midY) < min(anchor.height, box.height) * 0.45
+      }) {
+        rows[index].append((box, candidate.string))
+      } else {
+        rows.append([(box, candidate.string)])
+      }
+    }
+    var lines: [String] = []
+    for row in rows {
+      var span = CGRect.null
+      var words: [String] = []
+      for part in row.sorted(by: { $0.box.minX < $1.box.minX }) {
+        if !span.isNull && part.box.minX - span.maxX > 0.08 {
+          if abs(span.midX - 0.5) <= 0.20 { lines.append(words.joined(separator: " ")) }
+          span = .null
+          words.removeAll()
+        }
+        span = span.union(part.box)
+        words.append(part.text)
+      }
+      if abs(span.midX - 0.5) <= 0.20 { lines.append(words.joined(separator: " ")) }
     }
     return lines
   }
@@ -699,15 +723,17 @@ private enum CaptionVision {
 
 /// Caption speech is independent of accessibility announcements and does not
 /// move focus. Yield to VoiceOver when the user navigates to another element.
-private final class IOSCaptionSpeech: NSObject {
+private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   private let channel: FlutterMethodChannel
   private let synthesizer = AVSpeechSynthesizer()
+  private var pendingSpeech = Set<ObjectIdentifier>()
   private lazy var captionVoice = AVSpeechSynthesisVoice(language: "zh-CN")
   private var voiceOverQuietUntil: TimeInterval = 0
 
   init(messenger: FlutterBinaryMessenger) {
     channel = FlutterMethodChannel(name: "accessibilibili/cc_speech", binaryMessenger: messenger)
     super.init()
+    synthesizer.delegate = self
     synthesizer.usesApplicationAudioSession = true
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { result(nil); return }
@@ -730,6 +756,7 @@ private final class IOSCaptionSpeech: NSObject {
         if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
           self.speak(
             text,
+            append: args["append"] as? Bool ?? false,
             ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
           )
         }
@@ -763,11 +790,21 @@ private final class IOSCaptionSpeech: NSObject {
   }
 
   private func halt() {
+    pendingSpeech.removeAll()
     synthesizer.stopSpeaking(at: .immediate)
   }
 
-  private func speak(_ text: String, ratePercent: Float) {
-    halt()
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    pendingSpeech.remove(ObjectIdentifier(utterance))
+  }
+
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    pendingSpeech.remove(ObjectIdentifier(utterance))
+  }
+
+  private func speak(_ text: String, append: Bool, ratePercent: Float) {
+    // Allow one continuation behind the current phrase, never an unbounded queue.
+    if !append || pendingSpeech.count >= 2 { halt() }
     guard UIApplication.shared.applicationState == .active,
           !text.isEmpty,
           (!UIAccessibility.isVoiceOverRunning ||
@@ -782,6 +819,7 @@ private final class IOSCaptionSpeech: NSObject {
       AVSpeechUtteranceMaximumSpeechRate,
       max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * boundedPercent / 100)
     )
+    pendingSpeech.insert(ObjectIdentifier(utterance))
     synthesizer.speak(utterance)
   }
 }

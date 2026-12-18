@@ -104,11 +104,12 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     await saved;
   }
 
-  void _speakCaption(String text) =>
-      unawaited(CcSpeechOutput.speak(text, ccSpeechRate));
+  void _speakCaption(String text, bool append) =>
+      unawaited(CcSpeechOutput.speak(text, ccSpeechRate, append));
 
   late final _ccSpeech = CcSpeechTimeline(
-    speak: (text, _) => _speakCaption(text),
+    speak: (text, _) => _speakCaption(text, false),
+    append: (text) => _speakCaption(text, true),
     stop: () => unawaited(CcSpeechOutput.stop()),
   );
   String? _ccSpeechOwner;
