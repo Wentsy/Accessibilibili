@@ -13,11 +13,24 @@ class Subtitle implements Comparable<Subtitle> {
   });
 
   Subtitle.fromJson(Map<String, dynamic> json) {
-    lan = json["lan"];
+    lan = json["lan"] as String? ?? "";
     isAi = json["type"] == 1;
     lanDoc = '${json["lan_doc"]}${isAi ? '（AI）' : ''}';
     subtitleUrl = json["subtitle_url"];
     subtitleUrlV2 = json["subtitle_url_v2"];
+  }
+
+  Iterable<String> get captionUrls sync* {
+    for (final raw in {subtitleUrl, subtitleUrlV2}) {
+      if (raw == null || raw.trim().isEmpty) continue;
+      final uri = Uri.tryParse(raw.trim());
+      if (uri == null ||
+          uri.host.isEmpty ||
+          uri.userInfo.isNotEmpty ||
+          !const {'', 'http', 'https'}.contains(uri.scheme))
+        continue;
+      yield uri.replace(scheme: 'https').toString();
+    }
   }
 
   @override

@@ -1283,6 +1283,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       if (Platform.isIOS)
         ccSpeechMenuItem(
           enabled: videoDetailController.ccSpeechEnabled,
+          source: videoDetailController.ccSpeechSource,
           rate: videoDetailController.ccSpeechRate,
           toggle: () => unawaited(videoDetailController.toggleCcSpeech()),
           adjust: () => unawaited(_chooseCcSpeechRate()),

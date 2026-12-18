@@ -1,3 +1,4 @@
+import 'package:PiliPlus/models_new/video/video_play_info/subtitle.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/chinese_caption.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
 
@@ -29,4 +30,66 @@ void main() {
     expect(cues.single.text, '你好');
     expect(cues.single.endMs, 2000);
   });
+
+  test('keep Latin words inside Chinese and ignore separate translation', () {
+    expect(
+      ChineseCaption.extract(
+        '今天用 iPhone 16 Pro 測試 VoiceOver\nTesting VoiceOver',
+      ),
+      '今天用 iPhone 16 Pro 測試 VoiceOver',
+    );
+    expect(ChineseCaption.extract('AI 怎麼用？'), 'AI 怎麼用？');
+    expect(ChineseCaption.extract('Just English'), '');
+    expect(ChineseCaption.language('AI_CHS'), true);
+    final sub = Subtitle.fromJson({
+      'subtitle_url': 'https://example.com/a',
+      'subtitle_url_v2': '//example.com/b',
+    });
+    expect(sub.captionUrls, ['https://example.com/a', 'https://example.com/b']);
+    expect(
+      Subtitle.fromJson({
+        'subtitle_url': '',
+        'subtitle_url_v2': '//example.com/c',
+      }).captionUrls,
+      ['https://example.com/c'],
+    );
+  });
+
+  test('incremental text, partial drops, scrolling and reset', () {
+    final h = CaptionHistory();
+    expect(h.update(['今天用 iPhone']), '今天用 iPhone');
+    expect(h.update(['今天用iPhone 測試']), '測試');
+    expect(h.continuation, true);
+    expect(h.update(['今天用 iPhone']), null);
+    expect(h.update(['今天用 iPhone 測試 VoiceOver']), 'VoiceOver');
+    expect(h.update(['這是第一行', '這是第二行']), '這是第一行。這是第二行');
+    expect(h.update(['這是第二行', '最後一行']), '最後一行');
+    expect(h.update(['最後一行']), null);
+    expect(h.update(['完全不同的新句子']), '完全不同的新句子');
+    expect(h.continuation, false);
+    h.reset();
+    expect(h.update(['完全不同的新句子']), '完全不同的新句子');
+  });
+
+  test(
+    'overlapping Chinese CC reads only the extension, then replays after seek',
+    () {
+      final spoken = <String>[];
+      final t = CcSpeechTimeline(
+        speak: (s, _) => spoken.add(s),
+        append: (s) => spoken.add('+$s'),
+        stop: () {},
+      );
+      t.setTrack(const [
+        CcSpeechCue(0, 1000, '我用'),
+        CcSpeechCue(500, 1800, '我用 iOS'),
+      ], 'zh');
+      for (final ms in [100, 600, 1200]) {
+        t.update(Duration(milliseconds: ms), playing: true);
+      }
+      t.silence();
+      t.update(const Duration(milliseconds: 1200), playing: true);
+      expect(spoken, ['我用', '+iOS', '我用 iOS']);
+    },
+  );
 }

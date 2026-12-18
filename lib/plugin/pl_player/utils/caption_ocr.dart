@@ -10,7 +10,7 @@ import 'chinese_caption.dart';
 final class CaptionOcr {
   CaptionOcr(this.speak, this.stop);
 
-  final void Function(String) speak;
+  final void Function(String, bool) speak;
   final void Function() stop;
   static const _channel = MethodChannel('accessibilibili/cc_speech');
   final _clock = Stopwatch()..start();
@@ -42,10 +42,7 @@ final class CaptionOcr {
     unawaited(_read(textureId, _generation));
   }
 
-  Future<void> _read(
-    int textureId,
-    int generation,
-  ) async {
+  Future<void> _read(int textureId, int generation) async {
     bool current() =>
         enabled &&
         generation == _generation &&
@@ -53,14 +50,19 @@ final class CaptionOcr {
     final started = _clock.elapsedMilliseconds;
     try {
       // Only the texture ID and recognized strings cross the platform channel.
-      final lines = await _channel.invokeListMethod<String>('recognize', textureId);
-      if (!current() || lines == null || _clock.elapsedMilliseconds - started > 1500) {
+      final lines = await _channel.invokeListMethod<String>(
+        'recognize',
+        textureId,
+      );
+      if (!current() ||
+          lines == null ||
+          _clock.elapsedMilliseconds - started > 1500) {
         return;
       }
       final text = _history.update(lines);
       if (text == null) return;
       _speaking = true;
-      speak(text);
+      speak(text, _history.continuation);
     } catch (_) {
       // Some decoder surfaces cannot be captured. Keep playback independent.
       _next = _clock.elapsedMilliseconds + 3000;

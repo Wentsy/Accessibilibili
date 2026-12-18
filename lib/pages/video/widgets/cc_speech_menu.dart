@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 /// Keep the normal PopupMenuItem tap and merge the custom action into it.
 PopupMenuItem<dynamic> ccSpeechMenuItem({
   required bool enabled,
+  String? source,
   required int rate,
   required VoidCallback toggle,
   required VoidCallback adjust,
@@ -27,7 +28,10 @@ PopupMenuItem<dynamic> ccSpeechMenuItem({
           onLongPress: openRate,
           child: SizedBox(
             width: double.infinity,
-            child: Text('字幕朗讀：${enabled ? '開啟' : '關閉'}，語速 $rate%'),
+            child: Text(
+              '字幕朗讀：${enabled ? '開啟' : '關閉'}，語速 $rate%'
+              "${enabled ? '，${source ?? '查詢中'}' : ''}",
+            ),
           ),
         ),
       );
