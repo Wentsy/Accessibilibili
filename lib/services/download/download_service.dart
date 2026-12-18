@@ -361,9 +361,11 @@ class DownloadService extends GetxService {
         final seg = (entry.totalTimeMilli / DmUtils.segLength)
             .ceil();
 
+        if (seg <= 0) return false;
         final res = await Future.wait([
           for (var i = 1; i <= seg; i++)
-            DmGrpc.dmSegMobile(cid: cid, segmentIndex: i),
+            DmGrpc.dmSegMobile(cid: cid, segmentIndex: i)
+                .timeout(const Duration(seconds: 6)),
         ]);
 
         final danmaku = res.removeAt(0).data;
@@ -377,9 +379,6 @@ class DownloadService extends GetxService {
 
         return true;
       } catch (e) {
-        if (!isUpdate) {
-          _updateCurStatus(DownloadStatus.failDanmaku);
-        }
         if (kDebugMode) SmartDialog.showToast(e.toString());
         return false;
       }
@@ -462,9 +461,8 @@ class DownloadService extends GetxService {
   Future<void> _startDownload(BiliDownloadEntryInfo entry) async {
     final generation = _generation;
     try {
-      if (!entry.saveToPhotos && !await downloadDanmaku(entry: entry)) {
-        return;
-      }
+      // Danmaku is optional. Its absence must not block the actual media.
+      if (!entry.saveToPhotos) await downloadDanmaku(entry: entry);
 
       if (generation != _generation) return;
       _updateCurStatus(DownloadStatus.getPlayUrl);
@@ -501,6 +499,7 @@ class DownloadService extends GetxService {
           final first = mediaFileInfo.segmentList.first;
           _downloadManager = DownloadManager(
             url: first.url,
+            backupUrls: first.backupUrls,
             headers: mediaFileInfo.httpHeader,
             path: path.join(videoDir.path, PathUtils.videoNameType1),
             onReceiveProgress: (received, total) {
@@ -514,6 +513,7 @@ class DownloadService extends GetxService {
         case Type2 mediaFileInfo:
           _downloadManager = DownloadManager(
             url: mediaFileInfo.video.first.baseUrl,
+            backupUrls: mediaFileInfo.video.first.backupUrl ?? const [],
             headers: mediaFileInfo.httpHeader,
             path: path.join(videoDir.path, PathUtils.videoNameType2),
             onReceiveProgress: (received, total) {
@@ -527,6 +527,7 @@ class DownloadService extends GetxService {
           if (audio != null && audio.isNotEmpty) {
             _audioDownloadManager = DownloadManager(
               url: audio.first.baseUrl,
+              backupUrls: audio.first.backupUrl ?? const [],
               headers: mediaFileInfo.httpHeader,
               path: path.join(videoDir.path, PathUtils.audioNameType2),
               onReceiveProgress: null,
@@ -574,6 +575,7 @@ class DownloadService extends GetxService {
         videos.add(file);
         final manager = DownloadManager(
           url: segment.url,
+          backupUrls: segment.backupUrls,
           path: file,
           headers: media.httpHeader,
           onReceiveProgress: (received, _) {
@@ -741,17 +743,11 @@ class DownloadService extends GetxService {
         downloadNext: downloadNext,
       );
     }
-    final downloadDir = Directory(entry.pageDirPath);
-    if (downloadDir.existsSync()) {
-      if (!await downloadDir.lengthGte(2)) {
-        await downloadDir.tryDel(recursive: true);
-      } else {
-        final entryDir = Directory(entry.entryDirPath);
-        if (entryDir.existsSync()) {
-          await entryDir.tryDel(recursive: true);
-        }
-      }
-    }
+    // Delete only this CID. A newly added sibling must never be swept up
+    // between checking the parent directory and removing it.
+    final entryDir = Directory(entry.entryDirPath);
+    if (entryDir.existsSync()) await entryDir.tryDel(recursive: true);
+    await Directory(entry.pageDirPath).tryDel(); // succeeds only if empty
     if (refresh) {
       flagNotifier.refresh();
     }

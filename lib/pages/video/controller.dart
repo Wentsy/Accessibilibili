@@ -1179,7 +1179,13 @@ class VideoDetailController extends GetxController
         !RegExp(r'^(ai-)?(ja|ko)(-|$)').hasMatch(s.lan.toLowerCase()));
     if (await tryTracks(mixed) || !current()) return;
     ccSpeechSource = '畫面辨識 OCR';
-    plPlayerController.enableCaptionOcr(heroTag, part);
+    String? uploader;
+    if (isFileSource) {
+      uploader = entry.ownerName;
+    } else if (isUgc && Get.isRegistered<UgcIntroController>(tag: heroTag)) {
+      uploader = ugcIntroCtr.videoDetail.value.owner?.name;
+    }
+    plPlayerController.enableCaptionOcr(heroTag, part, uploader);
     if (notifyUnavailable) {
       SmartDialog.showToast('沒有可用的中文 CC 字幕，已開啟畫面中文辨識');
     }

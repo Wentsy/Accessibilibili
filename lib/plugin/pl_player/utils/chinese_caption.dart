@@ -21,6 +21,9 @@ abstract final class ChineseCaption {
 
 /// Match without punctuation, but speak the original spelling of the suffix.
 final class CaptionHistory {
+  CaptionHistory({this.ocr = false});
+
+  final bool ocr;
   static final _symbol = RegExp(
     r'[\u3400-\u9fff\uf900-\ufaffA-Za-z0-9０-９Ａ-Ｚａ-ｚ]',
   );
@@ -38,7 +41,7 @@ final class CaptionHistory {
     continuation = false;
     final text = ChineseCaption.extract(lines.join('\n'));
     if (text.isEmpty) {
-      if (++_blanks >= 2) reset();
+      if (++_blanks >= (ocr ? 4 : 2)) reset();
       return null;
     }
     _blanks = 0;
@@ -49,6 +52,11 @@ final class CaptionHistory {
     // A partial OCR dropout or the previous top line scrolling away.
     if (key.length >= 2 &&
         (previous.startsWith(key) || previous.endsWith(key))) {
+      return null;
+    }
+    // Keep the spoken reference stable when Vision alternates between
+    // spellings across a cut. A real append must still reach suffix handling.
+    if (ocr && !key.startsWith(previous) && _ocrVariant(previous, key)) {
       return null;
     }
     _last = key;
@@ -80,5 +88,37 @@ final class CaptionHistory {
     if (overlap == 0) return text;
     continuation = true;
     return text.substring(symbols[overlap].start);
+  }
+
+  // Preserve changes to numbers, Latin names and common negations.
+  static final _significant = RegExp(
+    r'[0-9０-９a-zａ-ｚ零〇一二两兩三四五六七八九十百千万萬亿億不没沒无無未非别別]',
+  );
+
+  static bool _ocrVariant(String a, String b) {
+    final shorter = a.length < b.length ? a.length : b.length;
+    if (shorter < 9) return false;
+    final limit = shorter >= 18 ? 2 : 1;
+    if ((a.length - b.length).abs() > limit) return false;
+    String significant(String s) =>
+        _significant.allMatches(s).map((m) => m[0]!).join();
+    if (significant(a) != significant(b)) return false;
+
+    // At most two edits. Walk equal runs without a quadratic distance table.
+    bool matches(int i, int j, int remaining) {
+      while (i < a.length && j < b.length && a[i] == b[j]) {
+        i++;
+        j++;
+      }
+      if (i == a.length || j == b.length) {
+        return (a.length - i) + (b.length - j) <= remaining;
+      }
+      if (remaining == 0) return false;
+      return matches(i + 1, j + 1, remaining - 1) ||
+          matches(i + 1, j, remaining - 1) ||
+          matches(i, j + 1, remaining - 1);
+    }
+
+    return matches(0, 0, limit);
   }
 }

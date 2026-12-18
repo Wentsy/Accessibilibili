@@ -41,7 +41,7 @@ class DownloadSearchController
 
   void onRemoveSingle(int index, BiliDownloadEntryInfo entry) {
     loadingState
-      ..value.data!.removeAt(index)
+      ..value.dataOrNull?.remove(entry)
       ..refresh();
     _downloadService.deleteDownload(
       entry: entry,
