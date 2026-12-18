@@ -40,10 +40,13 @@ final class CaptionOverlay {
     return true;
   }
 
-  List<String> filter(List<CaptionRow> rows) {
+  List<String> filter(List<CaptionRow> rows) =>
+      select(rows).map((row) => row.text).toList();
+
+  List<CaptionRow> select(List<CaptionRow> rows) {
     ++_frame;
     _seen.removeWhere((_, v) => _frame - v.frame > 16);
-    final result = <String>[];
+    final result = <CaptionRow>[];
     CaptionRow? main;
     for (final row in rows) {
       var text = row.text.trim();
@@ -84,8 +87,15 @@ final class CaptionOverlay {
       );
       // Keep equal-sized two-line dialogue. Learn fixed footers only when
       // multiple different captions have appeared above the same text.
-      if (changes >= 2 || (below && row.height < upper.height * 0.67)) continue;
-      result.add(text);
+      // Nearby lines often use different font sizes for different speakers.
+      // Only infer an unknown footer in the lowest part of the picture.
+      if (row.y < 0.30 &&
+          (changes >= 2 ||
+              (below &&
+                  upper.y - row.y > upper.height * 2 &&
+                  row.height < upper.height * 0.67)))
+        continue;
+      result.add((text: text, y: row.y, height: row.height));
       main ??= row;
     }
     return result;

@@ -661,13 +661,16 @@ private enum CaptionVision {
   static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
   private static let context = CIContext(options: [.cacheIntermediates: false])
 
-  static func lines(_ frame: CVPixelBuffer) -> [[String: Any]] {
+  static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double) -> [[String: Any]] {
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     guard bounds.width > 0, bounds.height > 0 else { return [] }
     // Core Image uses a lower-left origin.
-    let strip = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
-                       height: ceil(bounds.height * 0.32))
+    let unit = bounds.height * 0.32
+    let low = floor(unit * CGFloat(bottom))
+    let high = ceil(unit * CGFloat(top))
+    let strip = CGRect(x: bounds.minX, y: bounds.minY + low, width: bounds.width,
+                       height: high - low)
     let scale = min(1, 960 / bounds.width)
     let cropped = source.cropped(to: strip).transformed(
       by: CGAffineTransform(scaleX: scale, y: scale)
@@ -679,7 +682,7 @@ private enum CaptionVision {
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
     request.usesLanguageCorrection = false
-    request.minimumTextHeight = 0.045
+    request.minimumTextHeight = .init(0.045 * unit / strip.height)
     do {
       try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
     } catch { return [] }
@@ -690,7 +693,10 @@ private enum CaptionVision {
       $0.boundingBox.midY > $1.boundingBox.midY
     }
     for observation in observations {
-      let box = observation.boundingBox
+      // Keep watermark thresholds and tracking in fixed video coordinates.
+      let raw = observation.boundingBox
+      let box = CGRect(x: raw.minX, y: (low + raw.minY * strip.height) / unit,
+                       width: raw.width, height: raw.height * strip.height / unit)
       guard box.height < 0.48, let candidate = observation.topCandidates(1).first,
             candidate.confidence >= 0.45 else { continue }
       // A tiny corner credit can share the English subtitle baseline.
@@ -736,6 +742,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   private let channel: FlutterMethodChannel
   private let synthesizer = AVSpeechSynthesizer()
   private var pendingSpeech = Set<ObjectIdentifier>()
+  private var waitingReply: (text: String, rate: Float, expires: TimeInterval)?
   private lazy var captionVoice = AVSpeechSynthesisVoice(language: "zh-CN")
   private var voiceOverQuietUntil: TimeInterval = 0
 
@@ -749,7 +756,11 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
       switch call.method {
       case "recognize":
         guard UIApplication.shared.applicationState == .active,
-              let textureID = (call.arguments as? NSNumber)?.int64Value
+              let args = call.arguments as? [String: Any],
+              let textureID = (args["id"] as? NSNumber)?.int64Value,
+              let bottom = (args["bottom"] as? NSNumber)?.doubleValue,
+              let top = (args["top"] as? NSNumber)?.doubleValue,
+              bottom >= 0, top <= 1.3, top - bottom >= 0.3
         else { result(nil); return }
         PipPlugin.nextCaptionFrame(textureID) { frame in
           guard let frame, UIApplication.shared.applicationState == .active else {
@@ -757,7 +768,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
             return
           }
           CaptionVision.queue.async {
-            let lines = autoreleasepool { CaptionVision.lines(frame) }
+            let lines = autoreleasepool { CaptionVision.lines(frame, bottom: bottom, top: top) }
             DispatchQueue.main.async { result(lines) }
           }
         }
@@ -766,6 +777,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
           self.speak(
             text,
             append: args["append"] as? Bool ?? false,
+            ocr: args["ocr"] as? Bool ?? false,
             ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
           )
         }
@@ -799,20 +811,31 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private func halt() {
+    waitingReply = nil
     pendingSpeech.removeAll()
     synthesizer.stopSpeaking(at: .immediate)
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    pendingSpeech.remove(ObjectIdentifier(utterance))
+    guard pendingSpeech.remove(ObjectIdentifier(utterance)) != nil,
+          let reply = waitingReply else { return }
+    waitingReply = nil
+    if ProcessInfo.processInfo.systemUptime <= reply.expires {
+      speak(reply.text, append: true, ocr: true, ratePercent: reply.rate)
+    }
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
     pendingSpeech.remove(ObjectIdentifier(utterance))
   }
 
-  private func speak(_ text: String, append: Bool, ratePercent: Float) {
-    // Allow one continuation behind the current phrase, never an unbounded queue.
+  private func speak(_ text: String, append: Bool, ocr: Bool, ratePercent: Float) {
+    // Keep only the latest rapid reply outside the synthesizer. A seek,
+    // focus change, pause or replacement clears it along with spoken audio.
+    if ocr && append && pendingSpeech.count >= 2 {
+      waitingReply = (text, ratePercent, ProcessInfo.processInfo.systemUptime + 1.2)
+      return
+    }
     if !append || pendingSpeech.count >= 2 { halt() }
     guard UIApplication.shared.applicationState == .active,
           !text.isEmpty,

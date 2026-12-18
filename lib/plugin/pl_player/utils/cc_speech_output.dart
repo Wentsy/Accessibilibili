@@ -4,12 +4,17 @@ import 'package:flutter/services.dart';
 abstract final class CcSpeechOutput {
   static const _channel = MethodChannel('accessibilibili/cc_speech');
 
-  static Future<void> speak(String text, int ratePercent, bool append) =>
-      _invoke('speak', {
-        'text': text,
-        'append': append,
-        'ratePercent': ratePercent,
-      });
+  static Future<void> speak(
+    String text,
+    int ratePercent,
+    bool append, {
+    bool ocr = false,
+  }) => _invoke('speak', {
+    'text': text,
+    'append': append,
+    if (ocr) 'ocr': true,
+    'ratePercent': ratePercent,
+  });
 
   static Future<void> stop() => _invoke('stop', null);
 
