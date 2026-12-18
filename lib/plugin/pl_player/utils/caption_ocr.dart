@@ -26,7 +26,7 @@ final class CaptionOcr {
   bool _busy = false;
   int _generation = 0;
   int _next = 0;
-  final _history = CaptionHistory();
+  final _history = CaptionHistory(ocr: true);
   bool _speaking = false;
 
   void silence() {

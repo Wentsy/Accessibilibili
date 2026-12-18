@@ -71,6 +71,50 @@ void main() {
     expect(h.update(['完全不同的新句子']), '完全不同的新句子');
   });
 
+  test('OCR keeps a fixed bilingual line through cuts and missed frames', () {
+    final h = CaptionHistory(ocr: true);
+    const first = '罗琳的文字里有一种特别英式的荒诞幽默';
+    const second = '可说到拍剧本身，还有我们一路建立起来的合作关系';
+    expect(h.update([first, 'English translation']), first);
+    expect(h.update([first.replaceFirst('诞', '廷')]), null);
+    expect(h.update([first]), null);
+    expect(h.update([]), null);
+    expect(h.update([]), null);
+    expect(h.update([first]), null);
+    expect(h.update([second]), second);
+    expect(
+      h.update([second.replaceFirst('我们', '我').replaceFirst('作', '昨')]),
+      null,
+    );
+    expect(h.update([second]), null);
+    expect(h.update(['$second很重要']), '很重要');
+    expect(h.continuation, true);
+    h.reset();
+    expect(h.update([second]), second);
+    for (var i = 0; i < 4; i++) {
+      h.update([]);
+    }
+    expect(h.update([second]), second);
+  });
+
+  test('OCR preserves changed numbers, names, negations and short replies', () {
+    final h = CaptionHistory(ocr: true);
+    for (final line in [
+      '今天用 iPhone 16 Pro 測試',
+      '今天用 iPhone 17 Pro 測試',
+      '今天用 iPhone 17 ProX 測試',
+      '今天不用 iPhone 17 ProX 測試',
+      '是我',
+      '是他',
+    ]) {
+      expect(h.update([line]), line);
+    }
+    final cc = CaptionHistory();
+    const line = '這是一句足夠長的測試字幕';
+    expect(cc.update([line]), line);
+    expect(cc.update([line.replaceFirst('句', '段')]), '這是一段足夠長的測試字幕');
+  });
+
   test(
     'overlapping Chinese CC reads only the extension, then replays after seek',
     () {
