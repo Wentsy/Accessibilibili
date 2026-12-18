@@ -15,6 +15,20 @@ void main() {
       expect(f.filter([row(footer, 0.12)]), <String>[]);
     }
   });
+  test('credit on the foreign line cannot steal narration', () {
+    final f = CaptionOverlay(null);
+    expect(
+      f.filter([
+        row('我在 HBO 試鏡', 0.55),
+        row('字校 不吃鱼的熊404 and then I got the role', 0.28),
+      ]),
+      ['我在 HBO 試鏡'],
+    );
+    expect(f.filter([row('字幕顯示錯誤404', 0.28)]), ['字幕顯示錯誤404']);
+    expect(f.filter([row('字幕@不吃魚的熊404', 0.28)]), <String>[]);
+    expect(f.filter([row('字幕@不吃鱼的熊404 今天看 HBO', 0.28)]), ['今天看 HBO']);
+  });
+
   test('preserve dialogue at the bottom and ignore small lower branding', () {
     final f = CaptionOverlay(null);
     expect(f.filter([row('第一行', 0.45), row('第二行', 0.15)]), ['第一行', '第二行']);

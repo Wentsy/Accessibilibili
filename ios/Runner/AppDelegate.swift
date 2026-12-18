@@ -693,6 +693,10 @@ private enum CaptionVision {
       let box = observation.boundingBox
       guard box.height < 0.48, let candidate = observation.topCandidates(1).first,
             candidate.confidence >= 0.45 else { continue }
+      // A tiny corner credit can share the English subtitle baseline.
+      // Remove it before joining fragments, while its own bounds are known.
+      let atEdge = box.maxX <= 0.18 || box.minX >= 0.82
+      if atEdge && box.midY < 0.40 && box.height <= 0.095 { continue }
       if let index = rows.firstIndex(where: { row in
         guard let anchor = row.first?.box else { return false }
         return abs(anchor.midY - box.midY) < min(anchor.height, box.height) * 0.45

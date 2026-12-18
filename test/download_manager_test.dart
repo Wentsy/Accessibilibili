@@ -60,7 +60,7 @@ void main() {
     () async {
       await file.writeAsBytes([1, 2]);
       final manager = await download((options) {
-        expect(options.headers['range'], 'bytes=2-');
+        expect(options.headers['range'], 'bytes=2-4194305');
         expect(options.headers['referer'], 'https://www.bilibili.com/');
         return ResponseBody.fromBytes(
           [1, 2, 3, 4],
@@ -174,7 +174,7 @@ void main() {
               },
             );
           }
-          expect(options.headers['range'], 'bytes=2-');
+          expect(options.headers['range'], 'bytes=2-4194305');
           return ResponseBody.fromBytes(
             [3, 4],
             206,
@@ -195,7 +195,8 @@ void main() {
     () async {
       var calls = 0;
       final manager = await download((options) {
-        if (++calls == 1)
+        if (++calls == 1) {
+          expect(options.headers['range'], 'bytes=0-4194303');
           return ResponseBody.fromBytes(
             [1, 2],
             206,
@@ -203,7 +204,8 @@ void main() {
               'content-range': ['bytes 0-1/4'],
             },
           );
-        expect(options.headers['range'], 'bytes=2-');
+        }
+        expect(options.headers['range'], 'bytes=2-4194305');
         return ResponseBody.fromBytes(
           [3, 4],
           206,

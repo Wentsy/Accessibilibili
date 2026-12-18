@@ -11,6 +11,10 @@ final class CaptionOverlay {
     r'(?:字幕(?:翻译|翻譯|制作|製作|组|組|校对|校對)?|翻译|翻譯|译制|譯製|翻校|字校|校对|校對|压制|壓製|搬运|搬運|up主|出品|製作|制作)\s*[:：丨|/@＠]+\s*\S+',
     caseSensitive: false,
   );
+  // Vision sometimes returns the corner credit and translation as one box.
+  static final _leadingCredit = RegExp(
+    r'^(?:字幕|字校|翻校|翻译|翻譯)(?:\s*[@＠:：]\s*|\s+)[\u3400-\u9fffA-Za-z0-9_]{2,20}\d{2,}(?=\s|$)',
+  );
   static String _key(String s) => s.toLowerCase().replaceAll(_noise, '');
   final _seen = <String, ({double y, String above, int changes, int frame})>{};
   int _frame = 0;
@@ -43,6 +47,9 @@ final class CaptionOverlay {
     CaptionRow? main;
     for (final row in rows) {
       var text = row.text.trim();
+      if (row.y < 0.40) {
+        text = text.replaceFirst(_leadingCredit, '').trimLeft();
+      }
       // A footer can be joined to the end of dialogue by Vision.
       final marker = _credit.firstMatch(text);
       if (marker != null &&

@@ -7,6 +7,7 @@ import 'package:PiliPlus/utils/extension/string_ext.dart';
 import 'package:dio/dio.dart';
 
 class DownloadManager {
+  static const _chunkSize = 4 * 1024 * 1024;
   final String url;
   final String path;
   final List<String> backupUrls;
@@ -73,7 +74,12 @@ class DownloadManager {
       final response = await (client ?? Request.http11Dio).get<ResponseBody>(
         mirror,
         options: Options(
-          headers: {...headers, if (received > 0) 'range': 'bytes=$received-'},
+          // Some media CDNs reject both whole-file and open-ended requests.
+          // Use bounded ranges even on the first audio/video request.
+          headers: {
+            ...headers,
+            'range': 'bytes=$received-${received + _chunkSize - 1}',
+          },
           responseType: ResponseType.stream,
           receiveTimeout: const Duration(seconds: 15),
           validateStatus: (status) =>
