@@ -4,6 +4,21 @@ import 'caption_overlay.dart';
 final class CaptionScan {
   double bottom = 0;
   double top = 1;
+  // Keep the last baseline while the wider search recovers from clutter.
+  double _center = 0.16;
+  double _radius = 0.11;
+  int _lastSeen = -16000;
+
+  Map<String, double> retryBand(int now) {
+    final recent = now - _lastSeen <= 15000;
+    final center = recent ? _center : 0.16;
+    final radius = recent ? _radius : 0.11;
+    return {
+      'retryLow': (center - radius).clamp(0.0, 1.3),
+      'retryHigh': (center + radius).clamp(0.0, 1.3),
+    };
+  }
+
   int _activeUntil = 0;
   int _misses = 0;
   int _lastSurvey = 0;
@@ -28,6 +43,9 @@ final class CaptionScan {
       // Leave room for another speaker above or below the current row.
       final upper = rows.first;
       final lower = rows.last;
+      _center = lower.y;
+      _radius = (lower.height * 0.83).clamp(0.10, 0.22);
+      _lastSeen = now;
       bottom = (lower.y - (lower.height * 2.2).clamp(0.32, 0.55)).clamp(
         0.0,
         0.65,

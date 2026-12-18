@@ -661,7 +661,31 @@ private enum CaptionVision {
   static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
   private static let context = CIContext(options: [.cacheIntermediates: false])
 
-  static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double) -> [[String: Any]] {
+  static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
+                    retryLow: Double, retryHigh: Double) -> [[String: Any]] {
+    let started = ProcessInfo.processInfo.systemUptime
+    let primary = recognize(frame, bottom: bottom, top: top, isolateWhite: false)
+    // Avoid replacing valid dialogue with a lower-quality thresholded reading.
+    guard !hasChinese(primary), ProcessInfo.processInfo.systemUptime - started < 0.32,
+          retryLow >= 0, retryHigh <= 1.3, (0.08...0.45).contains(retryHigh - retryLow)
+    else { return primary }
+    let retry = recognize(frame, bottom: retryLow, top: retryHigh, isolateWhite: true)
+    return hasChinese(retry) ? retry : primary
+  }
+
+  private static func hasChinese(_ rows: [[String: Any]]) -> Bool {
+    rows.contains { row in
+      guard let text = row["text"] as? String else { return false }
+      // A stray icon can introduce letters rejected by the Dart language filter.
+      guard text.range(of: #"\p{Han}"#, options: .regularExpression) != nil else { return false }
+      let other = text.replacingOccurrences(of: #"[\p{Han}\p{Latin}]"#, with: "",
+                                            options: .regularExpression)
+      return other.rangeOfCharacter(from: .letters) == nil
+    }
+  }
+
+  private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
+                                isolateWhite: Bool) -> [[String: Any]] {
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     guard bounds.width > 0, bounds.height > 0 else { return [] }
@@ -671,10 +695,22 @@ private enum CaptionVision {
     let high = ceil(unit * CGFloat(top))
     let strip = CGRect(x: bounds.minX, y: bounds.minY + low, width: bounds.width,
                        height: high - low)
-    let scale = min(1, 960 / bounds.width)
-    let cropped = source.cropped(to: strip).transformed(
-      by: CGAffineTransform(scaleX: scale, y: scale)
-    )
+    var band = source.cropped(to: strip)
+    if isolateWhite {
+      // Preserve white strokes while suppressing colored taskbar icons.
+      // In linear RGB, map approximately sRGB 140...240 to black...white.
+      let gain: CGFloat = 1.65
+      let bias: CGFloat = -0.43
+      band = band.applyingFilter("CIMinimumComponent")
+        .applyingFilter("CIColorMatrix", parameters: [
+          "inputRVector": CIVector(x: gain, y: 0, z: 0, w: 0),
+          "inputGVector": CIVector(x: 0, y: gain, z: 0, w: 0),
+          "inputBVector": CIVector(x: 0, y: 0, z: gain, w: 0),
+          "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0)
+        ])
+    }
+    let scale = isolateWhite ? min(2, 1728 / bounds.width) : min(1, 960 / bounds.width)
+    let cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
     else { return [] }
 
@@ -760,6 +796,8 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
               let textureID = (args["id"] as? NSNumber)?.int64Value,
               let bottom = (args["bottom"] as? NSNumber)?.doubleValue,
               let top = (args["top"] as? NSNumber)?.doubleValue,
+              let retryLow = (args["retryLow"] as? NSNumber)?.doubleValue,
+              let retryHigh = (args["retryHigh"] as? NSNumber)?.doubleValue,
               bottom >= 0, top <= 1.3, top - bottom >= 0.3
         else { result(nil); return }
         PipPlugin.nextCaptionFrame(textureID) { frame in
@@ -768,7 +806,10 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
             return
           }
           CaptionVision.queue.async {
-            let lines = autoreleasepool { CaptionVision.lines(frame, bottom: bottom, top: top) }
+            let lines = autoreleasepool {
+              CaptionVision.lines(frame, bottom: bottom, top: top,
+                                  retryLow: retryLow, retryHigh: retryHigh)
+            }
             DispatchQueue.main.async { result(lines) }
           }
         }

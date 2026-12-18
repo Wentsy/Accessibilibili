@@ -65,6 +65,7 @@ final class CaptionOcr {
         'id': textureId,
         'bottom': _scan.bottom,
         'top': _scan.top,
+        ..._scan.retryBand(started),
       });
       if (!current() ||
           lines == null ||
