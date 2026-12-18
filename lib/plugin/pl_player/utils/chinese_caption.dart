@@ -6,6 +6,22 @@ abstract final class ChineseCaption {
     r'^(ai-)?(zh|yue|cmn|zho|chi|chs|cht|cn)(-|$)',
   );
 
+  // Like visAware's Chinese mode, classify the assembled row, not its
+  // screen position or the ratio of Latin words to Chinese characters.
+  static final _ideograph = RegExp(
+    r'[\p{Unified_Ideograph}\uf900-\ufaff\u{2f800}-\u{2fa1f}〇]',
+    unicode: true,
+  );
+  static final _hanOrLatin = RegExp(
+    r'[\p{Script=Han}\p{Script=Latin}]',
+    unicode: true,
+  );
+  static final _letter = RegExp(r'\p{L}', unicode: true);
+
+  static bool isChineseRow(String text) =>
+      _ideograph.hasMatch(text) &&
+      !_letter.hasMatch(text.replaceAll(_hanOrLatin, ''));
+
   static bool language(String code) =>
       _language.hasMatch(code.trim().toLowerCase().replaceAll('_', '-'));
 
@@ -27,11 +43,21 @@ final class CaptionHistory {
   static final _symbol = RegExp(
     r'[\u3400-\u9fff\uf900-\ufaffA-Za-z0-9０-９Ａ-Ｚａ-ｚ]',
   );
+  static final _ocrSymbol = RegExp(
+    r'[\p{Script=Han}\p{Script=Latin}0-9０-９]|(?<=[0-9０-９])[.．](?=[0-9０-９])',
+    unicode: true,
+  );
+  List<String> _rows = const [];
+  List<String> _missing = const [];
+  String? _pending;
   int _blanks = 0;
   String _last = '';
   bool continuation = false;
 
   void reset() {
+    _rows = const [];
+    _missing = const [];
+    _pending = null;
     _last = '';
     _blanks = 0;
     continuation = false;
@@ -39,9 +65,10 @@ final class CaptionHistory {
 
   String? update(List<String> lines) {
     continuation = false;
+    if (ocr) return _updateOcr(lines);
     final text = ChineseCaption.extract(lines.join('\n'));
     if (text.isEmpty) {
-      if (++_blanks >= (ocr ? 4 : 2)) reset();
+      if (++_blanks >= 2) reset();
       return null;
     }
     _blanks = 0;
@@ -52,11 +79,6 @@ final class CaptionHistory {
     // A partial OCR dropout or the previous top line scrolling away.
     if (key.length >= 2 &&
         (previous.startsWith(key) || previous.endsWith(key))) {
-      return null;
-    }
-    // Keep the spoken reference stable when Vision alternates between
-    // spellings across a cut. A real append must still reach suffix handling.
-    if (ocr && !key.startsWith(previous) && _ocrVariant(previous, key)) {
       return null;
     }
     _last = key;
@@ -90,9 +112,100 @@ final class CaptionHistory {
     return text.substring(symbols[overlap].start);
   }
 
+  String? _updateOcr(List<String> lines) {
+    final pending = _pending;
+    _pending = null;
+    final rows = <String, String>{};
+    for (final line in lines) {
+      if (!ChineseCaption.isChineseRow(line)) continue;
+      final text = line.trim().replaceAll(RegExp(r'\s+'), ' ');
+      final key = _ocrSymbol
+          .allMatches(text)
+          .map((m) => m[0]!)
+          .join()
+          .toLowerCase();
+      rows.putIfAbsent(key, () => text);
+    }
+    if (rows.isEmpty) {
+      _missing = const [];
+      // A short answer after a pause can be a new turn in dialogue.
+      if (++_blanks >= (_last.length <= 4 ? 2 : 4)) reset();
+      return null;
+    }
+    final gap = _blanks;
+    _blanks = 0;
+    final key = rows.keys.join();
+    final previous = _last;
+    final before = _rows;
+    if (key == previous) {
+      _missing = const [];
+      _rows = rows.keys.toList();
+      return null;
+    }
+    // Compare complete rows first. A new short reply can be embedded in
+    // the previous sentence, and a retained row can move up or down.
+    final fresh = rows.keys
+        .where((k) => !before.contains(k) && !_missing.contains(k))
+        .toList();
+    // Keep a dropped line for one sample only when another row remains.
+    _missing = before.length > 1 && before.any(rows.containsKey)
+        ? before.where((k) => !rows.containsKey(k)).toList()
+        : const [];
+    if (fresh.isEmpty) {
+      _rows = rows.keys.toList();
+      _last = key;
+      return null;
+    }
+    final single = before.length == 1 && rows.length == 1;
+    if (single &&
+        gap == 0 &&
+        !key.startsWith(previous) &&
+        (previous.startsWith(key) ||
+            previous.endsWith(key) ||
+            _ocrVariant(previous, key)) &&
+        pending != key) {
+      // A transient misread disappears on the next sample. A stable edit
+      // must not be suppressed for the entire duration of a new subtitle.
+      _pending = key;
+      return null;
+    }
+    _last = key;
+    _rows = rows.keys.toList();
+    if (fresh.length < rows.length) {
+      continuation = true;
+      return fresh.map((k) => rows[k]!).join('。');
+    }
+    final text = rows.values.join('。');
+    var overlap = 0;
+    if (gap == 0 && previous.isNotEmpty) {
+      if (key.startsWith(previous)) {
+        overlap = previous.length;
+      } else if (single) {
+        // A running caption may discard the beginning as new words arrive.
+        for (var n = key.length - 1; n >= 4; n--) {
+          if (previous.endsWith(key.substring(0, n))) {
+            overlap = n;
+            break;
+          }
+        }
+      }
+    }
+    if (overlap > 0) {
+      var offset = 0;
+      for (final symbol in _ocrSymbol.allMatches(text)) {
+        if (offset == overlap) {
+          continuation = true;
+          return text.substring(symbol.start);
+        }
+        offset += symbol[0]!.toLowerCase().length;
+      }
+    }
+    return text;
+  }
+
   // Preserve changes to numbers, Latin names and common negations.
   static final _significant = RegExp(
-    r'[0-9０-９a-zａ-ｚ零〇一二两兩三四五六七八九十百千万萬亿億不没沒无無未非别別]',
+    r'[.．0-9０-９a-zａ-ｚ零〇一二两兩三四五六七八九十百千万萬亿億不没沒无無未非别別]',
   );
 
   static bool _ocrVariant(String a, String b) {

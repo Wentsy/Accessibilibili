@@ -63,7 +63,7 @@ final class CaptionOverlay {
               ))) {
         text = text.substring(0, marker.start).trimRight();
       }
-      if (_signature(text) || ChineseCaption.extract(text).isEmpty) continue;
+      if (_signature(text) || !ChineseCaption.isChineseRow(text)) continue;
       final key = _key(text);
       final old = _seen[key];
       final stable = old != null && (old.y - row.y).abs() < 0.035;

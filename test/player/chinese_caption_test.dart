@@ -115,6 +115,49 @@ void main() {
     expect(cc.update([line.replaceFirst('句', '段')]), '這是一段足夠長的測試字幕');
   });
 
+  test('OCR classifies each assembled row by text, including rare Han', () {
+    final h = CaptionHistory(ocr: true);
+    expect(h.update(['2026', 'Hello world', 'ありがとう世界', '한글中文']), null);
+    expect(
+      h.update(['English first', '用 iPhone 16 Pro Max 和 Café']),
+      '用 iPhone 16 Pro Max 和 Café',
+    );
+    expect(h.update(['用 iPhone 16 Pro Max 和 Café', 'English second']), null);
+    expect(h.update(['𠮷']), '𠮷');
+    expect(h.update(['〇']), '〇');
+    expect(h.update(['長度為 3.5 公分']), '長度為 3.5 公分');
+    expect(h.update(['長度為 35 公分']), '長度為 35 公分');
+  });
+
+  test('OCR confirms persistent edits and lets short replies return', () {
+    final h = CaptionHistory(ocr: true);
+    const a = '我今天下午要去台北吃飯';
+    const b = '我今天下午要去台南吃飯';
+    expect(h.update([a]), a);
+    expect(h.update([b]), null);
+    expect(h.update([b]), b);
+    expect(h.update(['吃飯']), null);
+    expect(h.update(['吃飯']), '吃飯');
+    h.update([]);
+    h.update([]);
+    expect(h.update(['吃飯']), '吃飯');
+    h.reset();
+    expect(h.update([a]), a);
+  });
+
+  test('OCR tracks retained rows, temporary drops, reflow and scrolling', () {
+    final h = CaptionHistory(ocr: true);
+    expect(h.update(['你在哪裡', '在這裡']), '你在哪裡。在這裡');
+    expect(h.update(['你在哪裡']), null);
+    expect(h.update(['你在哪裡', '在這裡']), null);
+    expect(h.update(['快點過來', '在這裡']), '快點過來');
+    expect(h.update(['在這裡', '一起回家']), '一起回家');
+    expect(h.update(['在這裡一起回家']), null);
+    expect(h.update(['一起回家吃飯']), '吃飯');
+    expect(h.continuation, true);
+    expect(h.update(['一起回家吃飯吧']), '吧');
+  });
+
   test(
     'overlapping Chinese CC reads only the extension, then replays after seek',
     () {
