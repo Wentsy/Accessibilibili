@@ -661,15 +661,20 @@ private enum CaptionVision {
   static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
   private static let context = CIContext(options: [.cacheIntermediates: false])
 
+  enum Pass: String { case normal, white, color }
+
   static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
-                    retryLow: Double, retryHigh: Double) -> [[String: Any]] {
+                    retryLow: Double, retryHigh: Double, first: Pass, second: Pass) -> [[String: Any]] {
     let started = ProcessInfo.processInfo.systemUptime
-    let primary = recognize(frame, bottom: bottom, top: top, isolateWhite: false)
-    // Avoid replacing valid dialogue with a lower-quality thresholded reading.
-    guard !hasChinese(primary), ProcessInfo.processInfo.systemUptime - started < 0.32,
-          retryLow >= 0, retryHigh <= 1.3, (0.08...0.45).contains(retryHigh - retryLow)
+    func read(_ pass: Pass) -> [[String: Any]] {
+      let narrow = pass != .normal
+      return recognize(frame, bottom: narrow ? retryLow : bottom,
+                       top: narrow ? retryHigh : top, pass: pass)
+    }
+    let primary = read(first)
+    guard !hasChinese(primary), ProcessInfo.processInfo.systemUptime - started < 0.32
     else { return primary }
-    let retry = recognize(frame, bottom: retryLow, top: retryHigh, isolateWhite: true)
+    let retry = read(second)
     return hasChinese(retry) ? retry : primary
   }
 
@@ -685,7 +690,7 @@ private enum CaptionVision {
   }
 
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
-                                isolateWhite: Bool) -> [[String: Any]] {
+                                pass: Pass) -> [[String: Any]] {
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     guard bounds.width > 0, bounds.height > 0 else { return [] }
@@ -696,7 +701,7 @@ private enum CaptionVision {
     let strip = CGRect(x: bounds.minX, y: bounds.minY + low, width: bounds.width,
                        height: high - low)
     var band = source.cropped(to: strip)
-    if isolateWhite {
+    if pass == .white {
       // Preserve white strokes while suppressing colored taskbar icons.
       // In linear RGB, map approximately sRGB 140...240 to black...white.
       let gain: CGFloat = 1.65
@@ -709,7 +714,7 @@ private enum CaptionVision {
           "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0)
         ])
     }
-    let scale = isolateWhite ? min(2, 1728 / bounds.width) : min(1, 960 / bounds.width)
+    let scale = pass != .normal ? min(2, 1728 / bounds.width) : min(1, 960 / bounds.width)
     let cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
     else { return [] }
@@ -751,7 +756,7 @@ private enum CaptionVision {
     var lines: [[String: Any]] = []
     func addLine(_ span: CGRect, _ words: [String]) {
       guard !span.isNull, abs(span.midX - 0.5) <= 0.20 else { return }
-      lines.append(["text": words.joined(separator: " "),
+      lines.append(["text": words.joined(separator: " "), "pass": pass.rawValue,
                     "y": Double(span.midY), "height": Double(span.height)])
     }
     for row in rows {
@@ -798,6 +803,9 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
               let top = (args["top"] as? NSNumber)?.doubleValue,
               let retryLow = (args["retryLow"] as? NSNumber)?.doubleValue,
               let retryHigh = (args["retryHigh"] as? NSNumber)?.doubleValue,
+              let first = CaptionVision.Pass(rawValue: args["first"] as? String ?? ""),
+              let second = CaptionVision.Pass(rawValue: args["second"] as? String ?? ""),
+              retryLow >= 0, retryHigh <= 1.3, (0.08...0.45).contains(retryHigh - retryLow),
               bottom >= 0, top <= 1.3, top - bottom >= 0.3
         else { result(nil); return }
         PipPlugin.nextCaptionFrame(textureID) { frame in
@@ -808,7 +816,8 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
           CaptionVision.queue.async {
             let lines = autoreleasepool {
               CaptionVision.lines(frame, bottom: bottom, top: top,
-                                  retryLow: retryLow, retryHigh: retryHigh)
+                                  retryLow: retryLow, retryHigh: retryHigh,
+                                  first: first, second: second)
             }
             DispatchQueue.main.async { result(lines) }
           }

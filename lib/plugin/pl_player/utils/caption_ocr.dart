@@ -66,6 +66,7 @@ final class CaptionOcr {
         'bottom': _scan.bottom,
         'top': _scan.top,
         ..._scan.retryBand(started),
+        ..._scan.plan(started),
       });
       if (!current() ||
           lines == null ||
@@ -80,7 +81,17 @@ final class CaptionOcr {
       final selected = _overlay.select(rows);
       final text = _history.update(selected.map((row) => row.text).toList());
       final now = _clock.elapsedMilliseconds;
-      final interval = _scan.observe(selected, now, changed: text != null);
+      final mode = lines.isEmpty ? null : (lines.first as Map)['pass'];
+      final pass = CaptionPass.values.firstWhere(
+        (p) => p.name == mode,
+        orElse: () => CaptionPass.normal,
+      );
+      final interval = _scan.observe(
+        selected,
+        now,
+        changed: text != null,
+        pass: pass,
+      );
       // Deduct processing time, but give slower devices a breather.
       _next = (started + interval).clamp(now + 65, now + 500);
       if (text == null) return;

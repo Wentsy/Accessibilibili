@@ -1,7 +1,49 @@
 import 'caption_overlay.dart';
 
+enum CaptionPass { normal, white, color }
+
 /// Coordinates use the original 32% strip as one unit, even after cropping.
 final class CaptionScan {
+  CaptionPass _candidate = CaptionPass.normal;
+  String? _sample;
+  bool _locked = false;
+  int _checked = 0;
+
+  // Always include a normal survey. Promote a narrow pass only after it
+  // recovered different captions on the same baseline, never a static logo.
+  Map<String, String> plan(int now) {
+    final retry = _candidate != CaptionPass.normal
+        ? _candidate
+        : _misses.isEven
+        ? CaptionPass.white
+        : CaptionPass.color;
+    final prefer = _locked && now - _checked < 3000 && now - _lastSeen < 1500;
+    if (!prefer) _checked = now;
+    return {
+      'first': (prefer ? retry : CaptionPass.normal).name,
+      'second': (prefer ? CaptionPass.normal : retry).name,
+    };
+  }
+
+  void _learn(List<CaptionRow> rows, int now, CaptionPass pass, bool changed) {
+    if (pass == CaptionPass.normal || rows.length != 1) {
+      _candidate = CaptionPass.normal;
+      _sample = null;
+      _locked = false;
+      return;
+    }
+    final row = rows.single;
+    if (_candidate != pass ||
+        now - _lastSeen > 1500 ||
+        (row.y - _center).abs() > 0.08) {
+      _candidate = pass;
+      _sample = row.text;
+      _locked = false;
+    } else if (changed && _sample != row.text) {
+      _locked = true;
+    }
+  }
+
   double bottom = 0;
   double top = 1;
   // Keep the last baseline while the wider search recovers from clutter.
@@ -32,7 +74,13 @@ final class CaptionScan {
     return follow;
   }
 
-  int observe(List<CaptionRow> rows, int now, {required bool changed}) {
+  int observe(
+    List<CaptionRow> rows,
+    int now, {
+    required bool changed,
+    CaptionPass pass = CaptionPass.normal,
+  }) {
+    _learn(rows, now, pass, changed);
     if (changed) _activeUntil = now + 1800;
     if (rows.isEmpty) {
       _misses++;

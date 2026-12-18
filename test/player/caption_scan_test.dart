@@ -3,6 +3,46 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('rotate retry styles on misses and reset on new playback', () {
+    final scan = CaptionScan();
+    expect(scan.plan(0)['second'], 'white');
+    scan.observe([], 100, changed: false);
+    expect(scan.plan(500)['second'], 'color');
+    scan.observe([], 600, changed: false);
+    expect(scan.plan(1000)['second'], 'white');
+    expect(CaptionScan().plan(0)['first'], 'normal');
+  });
+
+  for (final pass in [CaptionPass.color, CaptionPass.white]) {
+    test('learn ${pass.name} from distinct dialogue and recheck wide area', () {
+      final scan = CaptionScan();
+      void see(String text, int time, {double y = 0.16}) {
+        scan.observe(
+          [(text: text, y: y, height: 0.12)],
+          time,
+          changed: true,
+          pass: pass,
+        );
+      }
+
+      see('同一行', 100);
+      see('同一行', 400);
+      expect(scan.plan(500)['first'], 'normal');
+      see('字幕換了', 700);
+      expect(scan.plan(900)['first'], pass.name);
+      expect(scan.plan(905)['second'], 'normal');
+      see('另一句', 1900);
+      see('再來一句', 3100);
+      expect(scan.plan(3600)['first'], 'normal');
+      see('位置改變', 3700, y: 0.65);
+      expect(scan.plan(3800)['first'], 'normal');
+      see('新的對話', 3900, y: 0.65);
+      expect(scan.plan(4000)['first'], pass.name);
+      scan.observe([], 4100, changed: false);
+      expect(scan.plan(4300)['first'], 'normal');
+    });
+  }
+
   test('retry targets the lower Chinese line, survives gaps and expires', () {
     final scan = CaptionScan();
     final initial = scan.retryBand(0);
