@@ -133,10 +133,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     _ccSpeech.setTrack(const [], '');
   }
 
-  void enableCaptionOcr(String owner, int cid) {
+  void enableCaptionOcr(String owner, int cid, String? uploader) {
     if (!Platform.isIOS || _ccSpeechOwner != owner || _ccSpeechCid != cid) return;
     _resetCaptions();
-    _ocr.enabled = true;
+    _ocr.start(uploader);
   }
 
   void setCcSpeechTrack(

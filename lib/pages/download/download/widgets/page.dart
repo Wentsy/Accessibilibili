@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/pages/download/cache_actions.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
@@ -11,7 +12,6 @@ import 'package:PiliPlus/services/download/download_service.dart';
 import 'package:PiliPlus/utils/bili_utils.dart';
 import 'package:PiliPlus/utils/extension/num_ext.dart';
 import 'package:PiliPlus/utils/platform_utils.dart';
-import 'package:PiliPlus/utils/storage.dart';
 import 'package:get/get_core/src/get_main.dart';
 import 'package:get/get_navigation/src/extension_navigation.dart';
 import 'package:material_ui/material_ui.dart';
@@ -40,6 +40,10 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = ColorScheme.of(context);
 
+    void confirmDelete() => confirmCacheGroup(
+      context, downloadService, pageInfo.title, pageInfo.entries,
+    );
+
     void onLongPress() => enableMultiSelect
         ? null
         : showDialog(
@@ -51,18 +55,7 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
                 DialogOption(
                   onPressed: () {
                     Get.back();
-                    showConfirmDialog(
-                      context: context,
-                      title: const Text('确定删除？'),
-                      onConfirm: () async {
-                        await GStorage.watchProgress.deleteAll(
-                          pageInfo.entries.map((e) => e.cid.toString()),
-                        );
-                        downloadService.deletePage(
-                          pageDirPath: pageInfo.dirPath,
-                        );
-                      },
-                    );
+                    confirmDelete();
                   },
                   child: const Text('删除', style: TextStyle(fontSize: 14)),
                 ),
@@ -77,7 +70,7 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
             ),
           );
 
-    return Material(
+    final row = Material(
       type: MaterialType.transparency,
       child: InkWell(
         onTap: () {
@@ -173,6 +166,12 @@ class PageInfoItem<T extends MultiSelectData> extends StatelessWidget {
           ),
         ),
       ),
+    );
+    return cacheActions(
+      child: row,
+      enabled: !enableMultiSelect,
+      label: '刪除全部分集快取',
+      remove: confirmDelete,
     );
   }
 }

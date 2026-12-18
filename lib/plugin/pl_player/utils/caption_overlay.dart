@@ -1,0 +1,86 @@
+import 'chinese_caption.dart';
+
+typedef CaptionRow = ({String text, double y, double height});
+
+/// Coordinates are relative to the bottom strip, with y growing upwards.
+final class CaptionOverlay {
+  CaptionOverlay(String? uploader) : _owner = _key(uploader ?? '');
+  final String _owner;
+  static final _noise = RegExp(r'[^a-z0-9\u3400-\u9fff]');
+  static final _credit = RegExp(
+    r'(?:字幕(?:翻译|翻譯|制作|製作|组|組|校对|校對)?|翻译|翻譯|译制|譯製|翻校|字校|校对|校對|压制|壓製|搬运|搬運|up主|出品|製作|制作)\s*[:：丨|/@＠]+\s*\S+',
+    caseSensitive: false,
+  );
+  static String _key(String s) => s.toLowerCase().replaceAll(_noise, '');
+  final _seen = <String, ({double y, String above, int changes, int frame})>{};
+  int _frame = 0;
+
+  bool _signature(String line) {
+    if (line.length <= 36 && _credit.matchAsPrefix(line) != null) return true;
+    final key = _key(line);
+    if (_owner.length < 3) return false;
+    if (key == _owner ||
+        (key.endsWith(_owner) && key.length <= _owner.length + 6)) {
+      return true;
+    }
+    // Allow a single OCR substitution in long uploader names.
+    if (_owner.length < 6 ||
+        key.length < _owner.length ||
+        key.length > _owner.length + 6)
+      return false;
+    final offset = key.length - _owner.length;
+    var errors = 0;
+    for (var i = 0; i < _owner.length; i++) {
+      if (_owner[i] != key[i + offset] && ++errors > 1) return false;
+    }
+    return true;
+  }
+
+  List<String> filter(List<CaptionRow> rows) {
+    ++_frame;
+    _seen.removeWhere((_, v) => _frame - v.frame > 16);
+    final result = <String>[];
+    CaptionRow? main;
+    for (final row in rows) {
+      var text = row.text.trim();
+      // A footer can be joined to the end of dialogue by Vision.
+      final marker = _credit.firstMatch(text);
+      if (marker != null &&
+          marker.start > 0 &&
+          text.length - marker.start <= 28 &&
+          (text[marker.start - 1].trim().isEmpty ||
+              _signature(
+                text
+                    .substring(marker.start)
+                    .replaceFirst(RegExp(r'^[^:：@＠]+[:：@＠]'), ''),
+              ))) {
+        text = text.substring(0, marker.start).trimRight();
+      }
+      if (_signature(text) || ChineseCaption.extract(text).isEmpty) continue;
+      final key = _key(text);
+      final old = _seen[key];
+      final stable = old != null && (old.y - row.y).abs() < 0.035;
+      final upper = main;
+      final below = upper != null && upper.y - row.y > upper.height * 0.6;
+      final above = below ? _key(upper.text) : '';
+      final changes = stable
+          ? old.changes +
+                (above.isNotEmpty && old.above.isNotEmpty && above != old.above
+                    ? 1
+                    : 0)
+          : 0;
+      _seen[key] = (
+        y: row.y,
+        above: above.isEmpty && stable ? old.above : above,
+        changes: changes,
+        frame: _frame,
+      );
+      // Keep equal-sized two-line dialogue. Learn fixed footers only when
+      // multiple different captions have appeared above the same text.
+      if (changes >= 2 || (below && row.height < upper.height * 0.67)) continue;
+      result.add(text);
+      main ??= row;
+    }
+    return result;
+  }
+}

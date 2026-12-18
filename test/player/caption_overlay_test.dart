@@ -1,0 +1,33 @@
+import 'package:PiliPlus/plugin/pl_player/utils/caption_overlay.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  CaptionRow row(String text, double y, [double height = 0.15]) =>
+      (text: text, y: y, height: height);
+
+  test('suppress uploader credits including a single misread glyph', () {
+    final f = CaptionOverlay('不吃鱼的熊404');
+    expect(f.filter([row('今天在 HBO 試鏡 字校：不吃鱼的熊404', 0.35)]), ['今天在 HBO 試鏡']);
+    for (final footer in ['字幕：不吃鱼的熊404', '@不吃鱼的熊404', '字校 不吃魚的熊404']) {
+      expect(f.filter([row('我在 HBO 試鏡', 0.5), row(footer, 0.12)]), [
+        '我在 HBO 試鏡',
+      ]);
+      expect(f.filter([row(footer, 0.12)]), <String>[]);
+    }
+  });
+  test('preserve dialogue at the bottom and ignore small lower branding', () {
+    final f = CaptionOverlay(null);
+    expect(f.filter([row('第一行', 0.45), row('第二行', 0.15)]), ['第一行', '第二行']);
+    expect(f.filter([row('今天', 0.5), row('某某頻道', 0.1, 0.08)]), ['今天']);
+    expect(f.filter([row('底部字幕', 0.08)]), ['底部字幕']);
+    expect(f.filter([row('翻譯：某某', 0.12)]), <String>[]);
+  });
+  test('learn a persistent footer and forget it on source change', () {
+    final f = CaptionOverlay(null);
+    for (final name in ['嘉賓甲', '嘉賓乙', '嘉賓丙']) {
+      f.filter([row(name, 0.5), row('固定標誌', 0.12)]);
+    }
+    expect(f.filter([row('固定標誌', 0.12)]), <String>[]);
+    expect(CaptionOverlay(null).filter([row('固定標誌', 0.12)]), ['固定標誌']);
+  });
+}

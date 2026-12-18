@@ -661,7 +661,7 @@ private enum CaptionVision {
   static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
   private static let context = CIContext(options: [.cacheIntermediates: false])
 
-  static func lines(_ frame: CVPixelBuffer) -> [String] {
+  static func lines(_ frame: CVPixelBuffer) -> [[String: Any]] {
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     guard bounds.width > 0, bounds.height > 0 else { return [] }
@@ -702,20 +702,25 @@ private enum CaptionVision {
         rows.append([(box, candidate.string)])
       }
     }
-    var lines: [String] = []
+    var lines: [[String: Any]] = []
+    func addLine(_ span: CGRect, _ words: [String]) {
+      guard !span.isNull, abs(span.midX - 0.5) <= 0.20 else { return }
+      lines.append(["text": words.joined(separator: " "),
+                    "y": Double(span.midY), "height": Double(span.height)])
+    }
     for row in rows {
       var span = CGRect.null
       var words: [String] = []
       for part in row.sorted(by: { $0.box.minX < $1.box.minX }) {
         if !span.isNull && part.box.minX - span.maxX > 0.08 {
-          if abs(span.midX - 0.5) <= 0.20 { lines.append(words.joined(separator: " ")) }
+          addLine(span, words)
           span = .null
           words.removeAll()
         }
         span = span.union(part.box)
         words.append(part.text)
       }
-      if abs(span.midX - 0.5) <= 0.20 { lines.append(words.joined(separator: " ")) }
+      addLine(span, words)
     }
     return lines
   }

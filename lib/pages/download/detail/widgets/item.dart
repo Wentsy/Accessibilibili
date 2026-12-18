@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:PiliPlus/common/style.dart';
+import 'package:PiliPlus/pages/download/cache_actions.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
 import 'package:PiliPlus/common/widgets/dialog/dialog.dart';
 import 'package:PiliPlus/common/widgets/dialog/simple_dialog_option.dart';
@@ -80,6 +81,26 @@ class DetailItem extends StatelessWidget {
     final cid = entry.source?.cid ?? entry.pageData?.cid;
     final canDel = onDelete != null;
     final enableMultiSelect = controller.enableMultiSelect.value;
+    void confirmDelete() {
+      final wasComplete = entry.isCompleted;
+      showConfirmDialog(
+        context: context,
+        title: Text(wasComplete ? '刪除快取影片「${entry.showTitle}」？' : '取消並刪除下載「${entry.showTitle}」？'),
+        onConfirm: () {
+          if (!wasComplete) {
+            if (!downloadService.waitDownloadQueue.contains(entry)) return;
+            downloadService.deleteDownload(
+              entry: entry,
+              removeQueue: true,
+              downloadNext: entry.status.isDownloading,
+            );
+          } else if (downloadService.downloadList.contains(entry)) {
+            onDelete?.call();
+          }
+        },
+      );
+    }
+
     void onLongPress() => canDel && !enableMultiSelect
         ? showDialog(
             context: context,
@@ -90,11 +111,7 @@ class DetailItem extends StatelessWidget {
                 DialogOption(
                   onPressed: () {
                     Get.back();
-                    showConfirmDialog(
-                      context: context,
-                      title: const Text('确定删除该视频？'),
-                      onConfirm: onDelete,
-                    );
+                    confirmDelete();
                   },
                   child: const Text('删除', style: TextStyle(fontSize: 14)),
                 ),
@@ -139,7 +156,7 @@ class DetailItem extends StatelessWidget {
           )
         : null;
 
-    return Material(
+    final row = Material(
       type: MaterialType.transparency,
       child: InkWell(
         onTap: () async {
@@ -422,6 +439,11 @@ class DetailItem extends StatelessWidget {
           ),
         ),
       ),
+    );
+    return cacheActions(
+      child: row,
+      enabled: !enableMultiSelect && (canDel || !entry.isCompleted),
+      remove: confirmDelete,
     );
   }
 

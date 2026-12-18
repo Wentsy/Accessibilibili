@@ -145,8 +145,9 @@ class _DownloadDetailPageState extends State<DownloadDetailPage>
                           onDelete: () async {
                             if (_downloadItems.length == 1) {
                               await _closeSub();
-                              await downloadService.deletePage(
-                                pageDirPath: entry.pageDirPath,
+                              await downloadService.deleteDownload(
+                                entry: entry,
+                                removeList: true,
                               );
                               if (mounted) {
                                 Get.back();

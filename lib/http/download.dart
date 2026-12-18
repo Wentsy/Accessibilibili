@@ -1,3 +1,4 @@
+import 'package:PiliPlus/http/browser_ua.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/http/video.dart';
 import 'package:PiliPlus/models/common/account_type.dart';
@@ -14,7 +15,7 @@ import 'package:collection/collection.dart';
 
 abstract final class DownloadHttp {
   static const String referer = "https://www.bilibili.com/";
-  static const String userAgent = "Bilibili Freedoooooom/MarkII";
+  static const String userAgent = BrowserUa.pc;
 
   static Future<BiliDownloadMediaInfo> getVideoUrl({
     required BiliDownloadEntryInfo entry,
@@ -69,14 +70,15 @@ abstract final class DownloadHttp {
         final Type2File videoFile = Type2File(
           id: videoDash.id,
           baseUrl: videoUrl,
-          bandwidth: videoDash.bandWidth!,
-          codecid: videoDash.codecid!,
+          backupUrl: videoDash.playUrls.toList(),
+          bandwidth: videoDash.bandWidth ?? 0,
+          codecid: videoDash.codecid ?? 0,
           size: 0,
           md5: '',
           noRexcode: false,
           frameRate: videoDash.frameRate ?? '',
-          width: videoDash.width!,
-          height: videoDash.height!,
+          width: videoDash.width ?? 0,
+          height: videoDash.height ?? 0,
           dashDrmType: 0,
         );
         List<Type2File>? audioFileList;
@@ -96,21 +98,22 @@ abstract final class DownloadHttp {
             Type2File(
               id: audioDash.id,
               baseUrl: audioUrl,
-              bandwidth: audioDash.bandWidth!,
-              codecid: audioDash.codecid!,
+              backupUrl: audioDash.playUrls.toList(),
+              bandwidth: audioDash.bandWidth ?? 0,
+              codecid: audioDash.codecid ?? 0,
               size: 0,
               md5: '',
               noRexcode: false,
-              frameRate: audioDash.frameRate!,
-              width: audioDash.width!,
-              height: audioDash.height!,
+              frameRate: audioDash.frameRate ?? '',
+              width: audioDash.width ?? 0,
+              height: audioDash.height ?? 0,
               dashDrmType: 0,
             ),
           ];
           entry.hasDashAudio = true;
         }
         return Type2(
-          duration: dash.duration!,
+          duration: dash.duration ?? entry.totalTimeMilli ~/ 1000,
           video: [videoFile],
           audio: audioFileList,
           referer: referer,
@@ -120,7 +123,7 @@ abstract final class DownloadHttp {
         final first = response.durl!.first;
         final List<Type1Segment> segmentList = [
           Type1Segment(
-            backupUrls: [],
+            backupUrls: first.playUrls.toList(),
             bytes: first.size!,
             duration: first.length!,
             md5: '',

@@ -4,6 +4,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 
+import 'caption_overlay.dart';
 import 'chinese_caption.dart';
 
 /// Driven by playback ticks. Never queue frames or keep an image after reading.
@@ -15,6 +16,13 @@ final class CaptionOcr {
   static const _channel = MethodChannel('accessibilibili/cc_speech');
   final _clock = Stopwatch()..start();
   bool enabled = false;
+  CaptionOverlay _overlay = CaptionOverlay(null);
+
+  void start(String? uploader) {
+    _overlay = CaptionOverlay(uploader);
+    enabled = true;
+  }
+
   bool _busy = false;
   int _generation = 0;
   int _next = 0;
@@ -50,7 +58,7 @@ final class CaptionOcr {
     final started = _clock.elapsedMilliseconds;
     try {
       // Only the texture ID and recognized strings cross the platform channel.
-      final lines = await _channel.invokeListMethod<String>(
+      final lines = await _channel.invokeListMethod<Object?>(
         'recognize',
         textureId,
       );
@@ -59,7 +67,12 @@ final class CaptionOcr {
           _clock.elapsedMilliseconds - started > 1500) {
         return;
       }
-      final text = _history.update(lines);
+      final rows = <CaptionRow>[
+        for (final line in lines)
+          if (line case {'text': String value, 'y': num y, 'height': num h})
+            (text: value, y: y.toDouble(), height: h.toDouble()),
+      ];
+      final text = _history.update(_overlay.filter(rows));
       if (text == null) return;
       _speaking = true;
       speak(text, _history.continuation);
