@@ -8,6 +8,30 @@ void main() {
       (text: text, y: y, height: height);
   final echo = CaptionEcho();
   setUp(echo.reset);
+  test('weak centered Chinese needs two independent matching frames', () {
+    final r = CaptionRecovery();
+    expect(r.confirm('「请问您有没有……', .15, 500), false);
+    expect(r.confirm('请问您有没有', .15, 500), false);
+    expect(r.confirm('请问您有没有', .16, 2000), true);
+    expect(r.confirm('请问您有没有', .16, 5000), false);
+    expect(r.confirm('请问您有没有', .36, 5500), false);
+    r.clearWeak();
+    expect(r.confirm('请问您有没有', .36, 6000), false);
+    expect(r.confirm('Do you have any', .36, 6500), false);
+  });
+  test('VoiceOver rejection retries only on the same visible line', () {
+    final r = CaptionRecovery();
+    const text = '请问您有没有';
+    r.defer(text);
+    expect(r.take([row(text)]), text);
+    expect(r.take([row(text)]), isNull);
+    r.defer(text);
+    expect(r.take([row('兴趣，或者空闲时间')]), isNull);
+    expect(r.take([row(text)]), isNull);
+    r.defer(text);
+    expect(r.take([]), isNull);
+    expect(r.take([row(text)]), isNull);
+  });
   test('changing English text cannot teach a Chinese subtitle as a logo', () {
     final marks = CaptionMarks();
     final cn = row('這裡有中文', .15, .09);

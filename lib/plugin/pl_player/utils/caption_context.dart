@@ -280,3 +280,39 @@ final class EnglishFallback {
         .toList();
   }
 }
+
+/// Require agreement from independent captures before promoting weak OCR.
+/// Centered attempts can be separated by two ordinary misses.
+final class CaptionRecovery {
+  String? _key;
+  int _seen = 0;
+  double _y = 0;
+  String? _deferred;
+
+  bool confirm(String text, double y, int now) {
+    if (!ChineseCaption.isChineseRow(text)) return false;
+    final key = text.replaceAll(CaptionEcho._noise, '');
+    final confirmed =
+        key == _key &&
+        now > _seen &&
+        now - _seen <= 2600 &&
+        (y - _y).abs() < .04;
+    _key = key;
+    _seen = now;
+    _y = y;
+    return confirmed;
+  }
+
+  void clearWeak() => _key = null;
+
+  void defer(String? text) => _deferred = text;
+
+  // Never replay from a timer. Retry only the very same visible sentence.
+  String? take(List<CaptionRow> rows) {
+    final value = _deferred;
+    _deferred = null;
+    if (value == null || rows.length != 1 || rows.single.text != value)
+      return null;
+    return value;
+  }
+}

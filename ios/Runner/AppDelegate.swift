@@ -663,14 +663,22 @@ private enum CaptionVision {
 
   enum Pass: String { case normal, white, color }
 
+  private final class Counts {
+    var observations = 0
+    var rejected = 0
+    var focused = false
+    var failed = false
+  }
+
   static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                     retryLow: Double, retryHigh: Double, first: Pass, second: Pass,
-                    previous: String?, learned: Bool, centerRetry: Bool) -> [[String: Any]] {
+                    previous: String?, learned: Bool, centerRetry: Bool) -> [String: Any] {
+    let counts = Counts()
     let started = ProcessInfo.processInfo.systemUptime
     func read(_ pass: Pass) -> [[String: Any]] {
       let narrow = pass != .normal
       return recognize(frame, bottom: narrow ? retryLow : bottom,
-                       top: narrow ? retryHigh : top, pass: pass)
+                       top: narrow ? retryHigh : top, pass: pass, counts: counts)
     }
     var lines = read(first)
     // During a survey, desktop labels outside the learned subtitle row
@@ -688,7 +696,7 @@ private enum CaptionVision {
       let retry: [[String: Any]]
       if centerRetry && first == .normal {
         retry = recognize(frame, bottom: retryLow, top: retryHigh,
-                          pass: .white, verify: true, centered: true)
+                          pass: .white, verify: true, centered: true, counts: counts)
       } else {
         retry = read(second)
       }
@@ -729,7 +737,8 @@ private enum CaptionVision {
       let counts = whiteColumns(frame, y: CGFloat(y))
       lines[index]["ink"] = FlutterStandardTypedData(bytes: counts)
     }
-    return lines
+    return ["lines": lines, "seen": counts.observations, "rejected": counts.rejected,
+            "center": counts.focused, "failed": counts.failed]
   }
 
   // A one-dimensional brightness profile, not a retained video frame.
@@ -775,7 +784,9 @@ private enum CaptionVision {
   }
 
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
-                                pass: Pass, verify: Bool = false, centered: Bool = false) -> [[String: Any]] {
+                                pass: Pass, verify: Bool = false, centered: Bool = false,
+                                counts: Counts? = nil) -> [[String: Any]] {
+    if centered { counts?.focused = true }
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     guard bounds.width > 0, bounds.height > 0 else { return [] }
@@ -821,7 +832,11 @@ private enum CaptionVision {
     request.minimumTextHeight = .init(0.045 * unit / strip.height)
     do {
       try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-    } catch { return [] }
+    } catch {
+      counts?.failed = true
+      return []
+    }
+    counts?.observations += request.results?.count ?? 0
     // Vision can split English names out of a Chinese sentence. Reassemble
     // adjacent fragments on the same baseline before checking centering.
     var rows: [[(box: CGRect, text: String, confidence: Float)]] = []
@@ -836,8 +851,17 @@ private enum CaptionVision {
                        y: (low + raw.minY * strip.height) / unit,
                        width: raw.width * strip.width / bounds.width,
                        height: raw.height * strip.height / unit)
-      guard box.height < 0.48, let candidate = observation.topCandidates(1).first,
-            candidate.confidence >= 0.45 else { continue }
+      guard box.height < 0.48, let candidate = observation.topCandidates(1).first else { continue }
+      // A quote or ellipsis can lower confidence for the whole observation.
+      // Only a focused retry may offer a weak candidate for cross-frame voting.
+      if candidate.confidence < 0.45 {
+        guard centered, candidate.confidence >= 0.2,
+              candidate.string.unicodeScalars.filter({ (0x3400...0x9FFF).contains($0.value) }).count >= 3
+        else {
+          counts?.rejected += 1
+          continue
+        }
+      }
       // A tiny corner credit can share the English subtitle baseline.
       // Remove it before joining fragments, while its own bounds are known.
       let atEdge = box.maxX <= 0.18 || box.minX >= 0.82
@@ -861,6 +885,7 @@ private enum CaptionVision {
               abs(span.midX - 0.5) < 0.065 else { return }
       }
       lines.append(["text": words.joined(separator: " "), "pass": pass.rawValue,
+                    "centered": centered,
                     "confidence": Double(confidence),
                     "left": Double(span.minX), "right": Double(span.maxX),
                     "y": Double(span.midY), "height": Double(span.height)])
@@ -943,12 +968,23 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
         }
       case "speak":
         if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
+          let ocr = args["ocr"] as? Bool ?? false
+          if ocr && UIAccessibility.isVoiceOverRunning &&
+              ProcessInfo.processInfo.systemUptime < self.voiceOverQuietUntil {
+            result("focus")
+            return
+          }
+          let waiting = ocr && (args["append"] as? Bool ?? false) && self.pendingSpeech.count >= 2
           self.speak(
             text,
             append: args["append"] as? Bool ?? false,
-            ocr: args["ocr"] as? Bool ?? false,
+            ocr: ocr,
             ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
           )
+          if ocr {
+            result(waiting ? "waiting" : "submitted")
+            return
+          }
         }
         result(nil)
       case "stop":

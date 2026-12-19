@@ -16,7 +16,20 @@ import 'chinese_caption.dart';
 final class CaptionOcr {
   CaptionOcr(this.speak, this.stop);
 
-  final void Function(String, bool) speak;
+  final Future<String> Function(String, bool) speak;
+  CaptionRecovery _recovery = CaptionRecovery();
+  int _speechId = 0;
+  final _events = <String>[];
+  int _position = 0;
+
+  String get report => _events.join('\n');
+
+  // Counts and status codes only. Never record text, identifiers or images.
+  void _record(String event) {
+    if (_events.length >= 96) _events.removeAt(0);
+    _events.add('$_position $event');
+  }
+
   final void Function() stop;
   static const _channel = MethodChannel('accessibilibili/cc_speech');
   final _clock = Stopwatch()..start();
@@ -24,6 +37,7 @@ final class CaptionOcr {
   CaptionOverlay _overlay = CaptionOverlay(null);
 
   void start(String? uploader) {
+    _events.clear();
     _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
     _marks = CaptionMarks();
@@ -48,6 +62,9 @@ final class CaptionOcr {
 
   void silence() {
     _generation++;
+    _speechId++;
+    _recovery = CaptionRecovery();
+    if (!enabled) _events.clear();
     _deadline?.cancel();
     _deadline = null;
     _decision.reset();
@@ -64,7 +81,7 @@ final class CaptionOcr {
     _speaking = false;
   }
 
-  void tick(int textureId) {
+  void tick(int textureId, Duration position) {
     if (!enabled ||
         _busy ||
         _clock.elapsedMilliseconds < _next ||
@@ -72,6 +89,7 @@ final class CaptionOcr {
             ui.AppLifecycleState.resumed) {
       return;
     }
+    _position = position.inMilliseconds;
     _busy = true;
     _next = _clock.elapsedMilliseconds + 500;
     unawaited(_read(textureId, _generation));
@@ -87,26 +105,34 @@ final class CaptionOcr {
       // Only metadata and strings cross the platform channel.
       final window = _band.window(started);
       final retry = _band.retry(started);
-      final lines = await _channel.invokeListMethod<Object?>('recognize', {
-        'id': textureId,
-        'previous': _previous,
-        'learned': retry != null,
-        'centerRetry': _scan.centerRetry,
-        'bottom': window?.bottom ?? _scan.bottom,
-        'top': window?.top ?? _scan.top,
-        if (retry == null)
-          ..._scan.retryBand(started)
-        else ...{
-          'retryLow': retry.low,
-          'retryHigh': retry.high,
+      final response = await _channel.invokeMapMethod<String, Object?>(
+        'recognize',
+        {
+          'id': textureId,
+          'previous': _previous,
+          'learned': retry != null,
+          'centerRetry': _scan.centerRetry,
+          'bottom': window?.bottom ?? _scan.bottom,
+          'top': window?.top ?? _scan.top,
+          if (retry == null)
+            ..._scan.retryBand(started)
+          else ...{
+            'retryLow': retry.low,
+            'retryHigh': retry.high,
+          },
+          ..._scan.plan(started),
         },
-        ..._scan.plan(started),
-      });
-      if (!current() ||
-          lines == null ||
-          _clock.elapsedMilliseconds - started > 1500) {
+      );
+      if (!current()) return;
+      final elapsed = _clock.elapsedMilliseconds - started;
+      if (response == null || elapsed > 1500) {
+        _record(response == null ? 'no-frame' : 'late $elapsed');
         return;
       }
+      var weak = 0;
+      final lines = response['lines'] as List;
+      final native =
+          "seen=${response['seen']} low=${response['rejected']} crop=${response['center']} error=${response['failed']}";
       final rows = <CaptionRow>[];
       final scores = <double, double>{};
       _previous = null;
@@ -125,6 +151,17 @@ final class CaptionOcr {
             text = CaptionInk.choose(value, score, other, otherScore);
             if (text == other) confidence = otherScore.toDouble();
           }
+          if (line case {'centered': true}) {
+            if (confidence < .45) {
+              weak++;
+              if (!_recovery.confirm(
+                text,
+                y.toDouble(),
+                _clock.elapsedMilliseconds,
+              ))
+                continue;
+            }
+          }
           scores[y.toDouble()] = confidence;
           rows.add((text: text, y: y.toDouble(), height: h.toDouble()));
         }
@@ -140,6 +177,13 @@ final class CaptionOcr {
         ),
         sample,
       );
+      if (weak == 0 && chinese.isNotEmpty) _recovery.clearWeak();
+      _record(
+        'ms=$elapsed rows=${lines.length} $native weak=$weak '
+        'clean=${clean.length} zh=${chinese.length} selected=${selected.length}',
+      );
+      final deferred = _recovery.take(selected);
+      if (deferred != null) unawaited(_submit(deferred, false));
       Uint8List? profile;
       double left = 0, right = 1;
       if (selected.length == 1) {
@@ -223,7 +267,9 @@ final class CaptionOcr {
       );
       // Start-to-start cadence. The busy flag prevents overlapping captures.
       _next = started + interval;
-    } catch (_) {
+    } catch (error) {
+      if (!current()) return;
+      _record('exception ${error.runtimeType}');
       // Some decoder surfaces cannot be captured. Keep playback independent.
       _next = _clock.elapsedMilliseconds + 3000;
     } finally {
@@ -233,16 +279,31 @@ final class CaptionOcr {
 
   void _deliver(List<String> lines) {
     final raw = _history.update(lines, confirmed: lines.length == 1);
-    if (raw == null) return;
+    if (raw == null) {
+      _record('history');
+      return;
+    }
     final text = _echo.filter(
       raw,
       _clock.elapsedMilliseconds,
       continuation: _history.continuation,
       expanded: lines.length == 1 ? lines.single : null,
     );
-    if (text == null) return;
+    if (text == null) {
+      _record('echo');
+      return;
+    }
     _speaking = true;
     final follow = _scan.shouldAppend(_clock.elapsedMilliseconds, text);
-    speak(text, follow || _history.continuation);
+    unawaited(_submit(text, follow || _history.continuation));
+  }
+
+  Future<void> _submit(String text, bool append) async {
+    final id = ++_speechId;
+    _recovery.defer(null);
+    final status = await speak(text, append);
+    if (id != _speechId) return;
+    _record('speech=$status');
+    if (status == 'focus') _recovery.defer(text);
   }
 }

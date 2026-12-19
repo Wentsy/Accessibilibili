@@ -2,6 +2,7 @@ import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCache
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:async' show unawaited;
 import 'dart:io' show Platform;
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'dart:math';
 
 import 'package:PiliPlus/common/a11y/a11y_action_feedback.dart';
@@ -1287,6 +1288,20 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           rate: videoDetailController.ccSpeechRate,
           toggle: () => unawaited(videoDetailController.toggleCcSpeech()),
           adjust: () => unawaited(_chooseCcSpeechRate()),
+        ),
+      if (Platform.isIOS && videoDetailController.ccSpeechEnabled &&
+          videoDetailController.ccSpeechSource == '畫面辨識 OCR')
+        PopupMenuItem(
+          onTap: () async {
+            final report = videoDetailController.plPlayerController.captionReport;
+            if (report.isEmpty) {
+              SmartDialog.showToast('尚無字幕辨識紀錄');
+              return;
+            }
+            await Clipboard.setData(ClipboardData(text: report));
+            SmartDialog.showToast('已複製字幕診斷，不含字幕文字或影像');
+          },
+          child: const Text('複製字幕診斷'),
         ),
       PopupMenuItem(
         onTap: () => Get.toNamed('/download'),
