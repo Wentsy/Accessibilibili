@@ -3,6 +3,17 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('slow down stable subtitles and speed up again on dialogue', () {
+    final scan = CaptionScan();
+    const rows = [(text: '沒問題', y: 0.16, height: 0.12)];
+    expect(scan.observe(rows, 0, changed: true), 275);
+    for (final t in [275, 550]) {
+      expect(scan.observe(rows, t, changed: false), 275);
+    }
+    expect(scan.observe(rows, 825, changed: false), 500);
+    expect(scan.observe(rows, 1325, changed: true), 275);
+  });
+
   test('rotate retry styles on misses and reset on new playback', () {
     final scan = CaptionScan();
     expect(scan.plan(0)['second'], 'white');

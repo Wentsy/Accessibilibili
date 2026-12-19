@@ -5,6 +5,41 @@ import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('OCR stabilizes alternating spellings independently for each row', () {
+    for (final pair in [
+      ['我得找高人指点两下', '我得找高人指占两下'],
+      ['我今天下午要去台北吃飯', '我今天下午要去台北吃飲'],
+      ['你怎么看 X 上那些人', '你怎么看 Ｘ 上那些人'],
+    ]) {
+      final h = CaptionHistory(ocr: true);
+      expect(h.update([pair.first]), pair.first);
+      for (final i in [0, 1, 1, 0, 0, 1, 1, 0, 0]) {
+        expect(h.update([pair[i]]), null);
+      }
+      expect(h.update([pair.last, '請進']), '請進');
+      expect(h.update([pair.first, '你好']), '你好');
+      h.reset();
+      expect(h.update([pair.first]), pair.first);
+    }
+  });
+
+  test('keep real changes and prevent repeated flips after confirmation', () {
+    final h = CaptionHistory(ocr: true);
+    const a = '我今天要去台北吃飯';
+    const b = '我今天要去台南吃飯';
+    expect(h.update([a]), a);
+    expect(h.update([a]), null);
+    expect(h.update([b]), null);
+    expect(h.update([b]), null);
+    expect(h.update([b]), b);
+    for (final s in [a, a, a, b, b, a, a, a]) {
+      expect(h.update([s]), null);
+    }
+    expect(h.update(['下一位請進']), '下一位請進');
+    expect(h.update([a]), a);
+    expect(h.update([b, a]), b);
+  });
+
   test('select Chinese and suppress repeated video captions', () {
     expect(ChineseCaption.language('ai-zh-Hans'), true);
     expect(ChineseCaption.language('zh_TW'), true);

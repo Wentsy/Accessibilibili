@@ -714,7 +714,10 @@ private enum CaptionVision {
           "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0)
         ])
     }
-    let scale = pass != .normal ? min(2, 1728 / bounds.width) : min(1, 960 / bounds.width)
+    // Enlarge small source glyphs before Vision segmentation. Limit normal
+    // scans to the existing pixel budget and keep retries in a narrow band.
+    let normalScale = min(1.5, 960 / bounds.width)
+    let scale = pass != .normal ? min(2, 1728 / bounds.width) : normalScale
     let cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
     else { return [] }

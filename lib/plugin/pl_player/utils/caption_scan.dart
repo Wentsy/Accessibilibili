@@ -62,6 +62,7 @@ final class CaptionScan {
   }
 
   int _activeUntil = 0;
+  int _unchanged = 0;
   int _misses = 0;
   int _lastSurvey = 0;
   int _lastSpeech = -2000;
@@ -82,6 +83,7 @@ final class CaptionScan {
   }) {
     _learn(rows, now, pass, changed);
     if (changed) _activeUntil = now + 1800;
+    _unchanged = changed || rows.isEmpty ? 0 : _unchanged + 1;
     if (rows.isEmpty) {
       _misses++;
       bottom = 0;
@@ -105,6 +107,8 @@ final class CaptionScan {
         if (top < 1) top = 1;
       }
     }
+    // Back off once a caption settles. A new line restores fast sampling.
+    if (_unchanged >= 3) return 500;
     return now < _activeUntil ? 275 : 500;
   }
 }

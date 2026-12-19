@@ -50,6 +50,12 @@ final class CaptionHistory {
   List<String> _rows = const [];
   List<String> _missing = const [];
   String? _pending;
+  // Scoped to currently visible rows. Never cache lines across a seek.
+  Map<String, _Reading> _readings = {};
+
+  static String _foldWidth(String value) => String.fromCharCodes(
+    value.runes.map((c) => c >= 0xff01 && c <= 0xff5e ? c - 0xfee0 : c),
+  );
   int _blanks = 0;
   String _last = '';
   bool continuation = false;
@@ -58,6 +64,7 @@ final class CaptionHistory {
     _rows = const [];
     _missing = const [];
     _pending = null;
+    _readings.clear();
     _last = '';
     _blanks = 0;
     continuation = false;
@@ -116,15 +123,37 @@ final class CaptionHistory {
     final pending = _pending;
     _pending = null;
     final rows = <String, String>{};
+    final input = <String, String>{};
     for (final line in lines) {
       if (!ChineseCaption.isChineseRow(line)) continue;
       final text = line.trim().replaceAll(RegExp(r'\s+'), ' ');
       final key = _ocrSymbol
-          .allMatches(text)
+          .allMatches(_foldWidth(text))
           .map((m) => m[0]!)
           .join()
           .toLowerCase();
-      rows.putIfAbsent(key, () => text);
+      input.putIfAbsent(key, () => text);
+    }
+    final next = <String, _Reading>{};
+    for (final MapEntry(:key, value: text) in input.entries) {
+      // Match one observation per row even if the other speaker changes.
+      var reading = _readings.remove(key);
+      if (reading == null && _blanks == 0) {
+        for (final old in _readings.keys.toList()) {
+          if (input.containsKey(old)) continue;
+          if (!key.startsWith(old) &&
+              !old.startsWith(key) &&
+              !old.endsWith(key) &&
+              _ocrVariant(old, key)) {
+            reading = _readings.remove(old);
+            break;
+          }
+        }
+      }
+      reading ??= _Reading(key, text);
+      reading.observe(key, text);
+      next[reading.key] = reading;
+      rows[reading.key] = reading.text;
     }
     if (rows.isEmpty) {
       _missing = const [];
@@ -132,6 +161,7 @@ final class CaptionHistory {
       if (++_blanks >= (_last.length <= 4 ? 2 : 4)) reset();
       return null;
     }
+    _readings = next;
     final gap = _blanks;
     _blanks = 0;
     final key = rows.keys.join();
@@ -160,9 +190,7 @@ final class CaptionHistory {
     if (single &&
         gap == 0 &&
         !key.startsWith(previous) &&
-        (previous.startsWith(key) ||
-            previous.endsWith(key) ||
-            _ocrVariant(previous, key)) &&
+        (previous.startsWith(key) || previous.endsWith(key)) &&
         pending != key) {
       // A transient misread disappears on the next sample. A stable edit
       // must not be suppressed for the entire duration of a new subtitle.
@@ -210,7 +238,7 @@ final class CaptionHistory {
 
   static bool _ocrVariant(String a, String b) {
     final shorter = a.length < b.length ? a.length : b.length;
-    if (shorter < 9) return false;
+    if (shorter < 6) return false;
     final limit = shorter >= 18 ? 2 : 1;
     if ((a.length - b.length).abs() > limit) return false;
     String significant(String s) =>
@@ -233,5 +261,37 @@ final class CaptionHistory {
     }
 
     return matches(0, 0, limit);
+  }
+}
+
+/// Ignore oscillation without delaying unrelated dialogue or word extensions.
+final class _Reading {
+  _Reading(this.key, this.text);
+  String key;
+  String text;
+  String? _candidate;
+  int _hits = 0;
+  int _confirmed = 0;
+  final _spoken = <String, int>{};
+
+  void observe(String value, String original) {
+    // Retire old spellings so a genuine later return can be spoken.
+    _spoken.removeWhere((_, age) => age >= 8);
+    _spoken.updateAll((_, age) => age + 1);
+    if (value == key || _spoken.containsKey(value)) {
+      if (value != key) _spoken[value] = 0;
+      _candidate = null;
+      _confirmed++;
+      return;
+    }
+    _hits = value == _candidate ? _hits + 1 : 1;
+    _candidate = value;
+    // A well-established reading needs stronger evidence to be replaced.
+    if (_hits < (_confirmed >= 2 ? 3 : 2)) return;
+    _spoken[key] = 0;
+    key = value;
+    text = original;
+    _confirmed = _hits;
+    _candidate = null;
   }
 }
