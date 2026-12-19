@@ -1113,10 +1113,111 @@ private enum CaptionVision {
   }
 }
 
+// One sequential decoder, independent of mpv. Only the worker touches the
+// reader. The main queue exchanges a single immutable frame with Vision.
+private final class CaptionPreview {
+  private static let worker = DispatchQueue(label: "accessibilibili.caption.preview", qos: .utility)
+  private final class Session {
+    var reader: AVAssetReader?
+    var output: AVAssetReaderTrackOutput?
+
+    func read(_ source: String, _ agent: String, _ target: Int) throws -> (Int, CVPixelBuffer)? {
+      if reader == nil {
+        let asset: AVURLAsset
+        if source.hasPrefix("/") {
+          asset = AVURLAsset(url: URL(fileURLWithPath: source))
+        } else {
+          guard #available(iOS 16.0, *), let url = URL(string: source),
+                url.scheme == "https" else { return nil }
+          asset = AVURLAsset(url: url, options: [
+            AVURLAssetAllowsCellularAccessKey: false,
+            AVURLAssetAllowsExpensiveNetworkAccessKey: false,
+            AVURLAssetAllowsConstrainedNetworkAccessKey: false,
+            AVURLAssetHTTPUserAgentKey: agent
+          ])
+        }
+        guard let track = asset.tracks(withMediaType: .video).first,
+              track.naturalSize.width * track.naturalSize.height <= 1920 * 1080,
+              track.nominalFrameRate <= 32, track.preferredTransform.isIdentity else { return nil }
+        let decoder = try AVAssetReader(asset: asset)
+        let stream = AVAssetReaderTrackOutput(track: track, outputSettings: [
+          kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        ])
+        stream.alwaysCopiesSampleData = false
+        guard decoder.canAdd(stream) else { return nil }
+        decoder.add(stream)
+        decoder.timeRange = CMTimeRange(start: CMTime(value: Int64(target), timescale: 1000),
+                                       duration: .positiveInfinity)
+        guard decoder.startReading() else { return nil }
+        reader = decoder
+        output = stream
+      }
+      // Never decode a long backlog to catch up after a discontinuity.
+      for _ in 0..<32 {
+        guard let sample = output?.copyNextSampleBuffer() else { return nil }
+        let seconds = CMSampleBufferGetPresentationTimeStamp(sample).seconds
+        guard seconds.isFinite, seconds >= 0, seconds < 1e8 else { return nil }
+        let ms = Int((seconds * 1000).rounded())
+        if ms < target - 35 { continue }
+        guard ms <= target + 90, let frame = CMSampleBufferGetImageBuffer(sample) else { return nil }
+        return (ms, frame)
+      }
+      return nil
+    }
+  }
+
+  private var session: Session?
+  private var slot: (Int, CVPixelBuffer)?
+  private var busy = false
+  private var failed = false
+  private var started = 0.0
+  private var lead = 260
+
+  func reset() {
+    let old = session
+    session = nil
+    slot = nil
+    failed = false
+    lead = 260
+    Self.worker.async { old?.reader?.cancelReading() }
+  }
+
+  func prepare(_ source: String, _ agent: String, _ position: Int) -> Bool {
+    let info = ProcessInfo.processInfo
+    guard !failed, info.thermalState.rawValue < ProcessInfo.ThermalState.serious.rawValue,
+          !info.isLowPowerModeEnabled else { return false }
+    if busy { return info.systemUptime - started < 2 }
+    if let slot, slot.0 > position + lead - 140 { return true }
+    let target = position + lead
+    let current = session ?? Session()
+    session = current
+    busy = true
+    started = info.systemUptime
+    Self.worker.async {
+      let next = autoreleasepool { try? current.read(source, agent, target) }
+      DispatchQueue.main.async {
+        self.busy = false
+        guard self.session === current else { return }
+        self.slot = next
+        self.failed = next == nil
+      }
+    }
+    return true
+  }
+
+  func take(_ position: Int) -> (Int, CVPixelBuffer)? {
+    guard let slot, (160...720).contains(slot.0 - position) else { return nil }
+    self.slot = nil
+    lead = min(620, lead + 180)
+    return slot
+  }
+}
+
 /// Caption speech is independent of accessibility announcements and does not
 /// move focus. Yield to VoiceOver when the user navigates to another element.
 private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   private let channel: FlutterMethodChannel
+  private let preview = CaptionPreview()
   private let synthesizer = AVSpeechSynthesizer()
   private var pendingSpeech = Set<ObjectIdentifier>()
   private var waitingReply: (text: String, rate: Float, expires: TimeInterval)?
@@ -1131,6 +1232,16 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { result(nil); return }
       switch call.method {
+      case "preparePreview":
+        guard UIApplication.shared.applicationState == .active,
+              let args = call.arguments as? [String: Any],
+              let source = args["source"] as? String,
+              let agent = args["agent"] as? String,
+              let ms = (args["ms"] as? NSNumber)?.intValue else { result(false); return }
+        result(self.preview.prepare(source, agent, ms))
+      case "stopPreview":
+        self.preview.reset()
+        result(nil)
       case "recognize":
         guard UIApplication.shared.applicationState == .active,
               let args = call.arguments as? [String: Any],
@@ -1148,20 +1259,28 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
         let learned = args["learned"] as? Bool ?? false
         let probe = (args["probe"] as? FlutterStandardTypedData)?.data
         let focusWidth = (args["focusWidth"] as? NSNumber)?.doubleValue ?? 0
-        PipPlugin.nextCaptionFrame(textureID) { frame in
+        func recognize(_ frame: CVPixelBuffer?, at time: Int?) {
           guard let frame, UIApplication.shared.applicationState == .active else {
             result(nil)
             return
           }
           CaptionVision.queue.async {
-            let lines = autoreleasepool {
+            var lines = autoreleasepool {
               CaptionVision.lines(frame, bottom: bottom, top: top,
                                   retryLow: retryLow, retryHigh: retryHigh,
                                   first: first, second: second, previous: previous,
                                   learned: learned, focusWidth: focusWidth, probe: probe)
             }
-            DispatchQueue.main.async { result(lines) }
+            if let time { lines["frameMs"] = time }
+            let response = lines
+            DispatchQueue.main.async { result(response) }
           }
+        }
+        if let ms = (args["previewMs"] as? NSNumber)?.intValue,
+           let (time, frame) = self.preview.take(ms) {
+          recognize(frame, at: time)
+        } else {
+          PipPlugin.nextCaptionFrame(textureID) { frame in recognize(frame, at: nil) }
         }
       case "speak":
         if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
@@ -1209,6 +1328,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   @objc private func leaveForeground(_ notification: Notification) {
+    preview.reset()
     halt()
   }
 

@@ -9,6 +9,7 @@ import 'caption_band.dart';
 import 'caption_context.dart';
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
+import 'caption_preview.dart';
 import 'caption_scan.dart';
 import 'chinese_caption.dart';
 
@@ -26,6 +27,7 @@ final class CaptionOcr {
   CaptionOverlay _overlay = CaptionOverlay(null);
 
   void start(String? uploader) {
+    _disabled = false;
     _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
     _marks = CaptionMarks();
@@ -51,7 +53,58 @@ final class CaptionOcr {
   EnglishFallback _english = EnglishFallback();
   bool _speaking = false;
 
+  CaptionPreviewClock _media = CaptionPreviewClock();
+  bool _preparing = false;
+  bool _preview = false;
+  bool _disabled = false;
+  int _prepareAt = 0;
+  int _recentPreview = -1;
+  bool get previewActive =>
+      enabled && _preview && _recentPreview >= _media.position;
+
+  void onBuffering() {
+    if (_preview) _disabled = true;
+  }
+
+  void _endPreview() {
+    if (!_preview) return;
+    _preview = false;
+    _recentPreview = -1;
+    unawaited(_channel.invokeMethod<void>('stopPreview').catchError((_) {}));
+  }
+
+  Future<void> _prepare(
+    String source,
+    String agent,
+    int ms,
+    int generation,
+  ) async {
+    _preparing = true;
+    _preview = true;
+    var ok = false;
+    try {
+      ok =
+          await _channel.invokeMethod<bool>('preparePreview', {
+            'source': source,
+            'agent': agent,
+            'ms': ms,
+          }) ==
+          true;
+    } catch (_) {
+      // An unsupported decoder must leave live OCR operational.
+    } finally {
+      _preparing = false;
+      if (generation == _generation && !ok) {
+        _disabled = true;
+        _endPreview();
+      }
+    }
+  }
+
   void silence() {
+    _endPreview();
+    _media = CaptionPreviewClock();
+    _prepareAt = 0;
     _generation++;
     _speechId++;
     _recovery = CaptionRecovery();
@@ -73,12 +126,35 @@ final class CaptionOcr {
     _speaking = false;
   }
 
-  void tick(int textureId) {
+  void tick(
+    int textureId,
+    int ms, {
+    required String? source,
+    required String agent,
+    required bool local,
+    required int bufferMs,
+    required double rate,
+  }) {
     if (!enabled ||
-        _busy ||
-        _clock.elapsedMilliseconds < _next ||
-        WidgetsBinding.instance.lifecycleState !=
-            ui.AppLifecycleState.resumed) {
+        WidgetsBinding.instance.lifecycleState != ui.AppLifecycleState.resumed)
+      return;
+    if (ms < _media.position - 250 ||
+        ms > _media.position + 1500 && _media.position > 0) {
+      silence();
+    }
+    _media.position = ms;
+    _media.drain(_send);
+    if (source == null || rate != 1 || (!local && bufferMs < 5000)) {
+      if (_preview && !local && bufferMs < 5000) _disabled = true;
+      _endPreview();
+    } else if (!_disabled &&
+        !_preparing &&
+        ms >= _prepareAt &&
+        (local || _preview || bufferMs >= 10000)) {
+      _prepareAt = ms + 140;
+      unawaited(_prepare(source, agent, ms, _generation));
+    }
+    if (_busy || _clock.elapsedMilliseconds < _next) {
       return;
     }
     _busy = true;
@@ -98,6 +174,7 @@ final class CaptionOcr {
         WidgetsBinding.instance.lifecycleState == ui.AppLifecycleState.resumed;
     final started = _clock.elapsedMilliseconds;
     final originalDue = _surveyDue;
+    final position = _media.position;
     try {
       // Only metadata and strings cross the platform channel.
       final window = probe == null ? _band.window(started) : null;
@@ -106,6 +183,7 @@ final class CaptionOcr {
         'recognize',
         {
           'id': textureId,
+          if (_preview) 'previewMs': position,
           'previous': _previous,
           'learned': retry != null,
           if (probe != null) 'probe': probe,
@@ -131,7 +209,17 @@ final class CaptionOcr {
       if (response == null || elapsed > 1500) {
         return;
       }
+      if (_preview && elapsed > 450) {
+        _disabled = true;
+        _endPreview();
+      }
+      final ahead = response['frameMs'] as int?;
+      if (ahead != null && _preview) _recentPreview = position + 1200;
       if (response['skip'] == true) return;
+      if (!_media.sample(ahead ?? position)) {
+        _next = _clock.elapsedMilliseconds + 80;
+        return;
+      }
       var weak = 0;
       final lines = response['lines'] as List;
       final rows = <CaptionRow>[];
@@ -255,6 +343,7 @@ final class CaptionOcr {
           rowY: row.y,
         );
         if (instant &&
+            !_media.active &&
             ready == null &&
             _decision.pending &&
             !_decision.waitingForQuestion) {
@@ -278,6 +367,7 @@ final class CaptionOcr {
         _deadline = null;
       }
       if (ready != null) _deliver([ready]);
+      _media.finish(pending);
       if (pending) {
         _deadline ??= Timer(
           Duration(
@@ -314,12 +404,15 @@ final class CaptionOcr {
         pass: pass,
       );
       // Start-to-start cadence. The busy flag prevents overlapping captures.
-      _surveyDue = started + interval;
+      // Ease into preview without jumping over a short opening line.
+      final ramp = ahead != null && ahead - position < 420 && elapsed < 300;
+      _surveyDue = started + (ramp ? interval.clamp(300, 330) : interval);
       _next = _surveyDue;
       if (probe != null) {
         // Preserve a full survey after a speculative hit as well.
         _next = _next < originalDue ? _next : originalDue;
-      } else if (profile != null &&
+      } else if (!ramp &&
+          profile != null &&
           retry != null &&
           !pending &&
           (selected.single.y - (retry.low + retry.high) / 2).abs() < .04) {
@@ -339,6 +432,7 @@ final class CaptionOcr {
   }
 
   void _deliver(List<String> lines) {
+    final at = _media.takeTime();
     final raw = _history.update(lines, confirmed: lines.length == 1);
     if (raw == null) return;
     final text = _echo.filter(
@@ -348,9 +442,14 @@ final class CaptionOcr {
       expanded: lines.length == 1 ? lines.single : null,
     );
     if (text == null) return;
+    _media.enqueue(text, _history.continuation, at: at);
+    _media.drain(_send);
+  }
+
+  void _send(String text, bool continuation) {
     _speaking = true;
     final follow = _scan.shouldAppend(_clock.elapsedMilliseconds, text);
-    unawaited(_submit(text, follow || _history.continuation));
+    unawaited(_submit(text, follow || continuation));
   }
 
   Future<void> _submit(String text, bool append) async {

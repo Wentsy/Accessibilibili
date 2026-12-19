@@ -117,6 +117,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   int _ccSeekDepth = 0;
   int _ccSourceGeneration = 0;
 
+  bool get captionPreviewActive => _ocr.previewActive;
+
   late final _ocr = CaptionOcr(
     (text, append) => CcSpeechOutput.speakOcr(text, ccSpeechRate, append),
     () => unawaited(CcSpeechOutput.stop()),
@@ -1223,7 +1225,15 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             _silenceCaptions();
           } else if (_ocr.enabled) {
             if (videoController?.id.value case final textureId?) {
-              _ocr.tick(textureId);
+              _ocr.tick(
+                textureId,
+                position.inMilliseconds,
+                source: isLive || onlyPlayAudio.value ? null : dataSource.videoSource,
+                agent: BrowserUa.pc,
+                local: isFileSource,
+                bufferMs: (state.buffer - position).inMilliseconds,
+                rate: state.rate,
+              );
             }
           } else {
             _ccSpeech.update(position, playing: true);
@@ -1263,7 +1273,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
       }),
       stream.buffering.listen((bool buffering) {
         isBuffering.value = buffering;
-        if (buffering) _silenceCaptions();
+        if (buffering) {
+          _ocr.onBuffering();
+          _silenceCaptions();
+        }
         _syncBufferingRecovery();
         if (!playerStatus.isCompleted) {
           _stopWakeLockTimer();
