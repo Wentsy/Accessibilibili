@@ -713,13 +713,20 @@ private enum CaptionVision {
     }
     // Compare the original pixels, independent of the OCR pass and its zoom.
     let chinese = lines.indices.filter { hasChinese([lines[$0]]) }
-    if chinese.count == 1, let index = chinese.first,
+    // Extra desktop text should not disable the stroke comparison. Sample
+    // at most one row, and only when the learned band disambiguates it.
+    let baseline = (retryLow + retryHigh) / 2
+    let targets = chinese.count == 1 ? chinese : chinese.filter { index in
+      guard learned, let y = lines[index]["y"] as? Double else { return false }
+      return abs(y - baseline) < 0.055
+    }
+    if targets.count == 1, let index = targets.first,
        let y = lines[index]["y"] as? Double,
        let height = lines[index]["height"] as? Double,
        height >= 0.07, height <= 0.19 {
       // Verify a new line on this same frame before speech. Never run a
       // third Vision request, wait for a future frame or queue a correction.
-      if !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
+      if chinese.count == 1, !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
          ProcessInfo.processInfo.systemUptime - started < 0.22 {
         let radius = min(0.22, max(0.10, height * 0.86))
         let check: Pass = first == .white ? .color : .white
@@ -734,7 +741,9 @@ private enum CaptionVision {
           lines[index]["alternateConfidence"] = alternate["confidence"]
         }
       }
-      let counts = whiteColumns(frame, y: CGFloat(y))
+      // Keep the sampled strip stable when Vision jitters around a row.
+      let sampleY = learned && abs(y - baseline) < 0.04 ? baseline : y
+      let counts = whiteColumns(frame, y: CGFloat(sampleY))
       lines[index]["ink"] = FlutterStandardTypedData(bytes: counts)
     }
     return ["lines": lines, "seen": counts.observations, "rejected": counts.rejected,
@@ -923,7 +932,16 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   private let channel: FlutterMethodChannel
   private let synthesizer = AVSpeechSynthesizer()
   private var pendingSpeech = Set<ObjectIdentifier>()
-  private var waitingReply: (text: String, rate: Float, expires: TimeInterval)?
+  private var waitingReply: (text: String, rate: Float, expires: TimeInterval, token: String?)?
+  // Only opaque sequence numbers and delegate events cross back to Dart.
+  private var speechTokens = [ObjectIdentifier: String]()
+  private var speechEvents = [[String: String]]()
+
+  private func trace(_ token: String?, _ event: String) {
+    guard let token else { return }
+    if speechEvents.count >= 192 { speechEvents.removeFirst() }
+    speechEvents.append(["id": token, "event": event])
+  }
   private lazy var captionVoice = AVSpeechSynthesisVoice(language: "zh-CN")
   private var voiceOverQuietUntil: TimeInterval = 0
 
@@ -935,6 +953,8 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { result(nil); return }
       switch call.method {
+      case "speechEvents":
+        result(self.speechEvents)
       case "recognize":
         guard UIApplication.shared.applicationState == .active,
               let args = call.arguments as? [String: Any],
@@ -979,7 +999,8 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
             text,
             append: args["append"] as? Bool ?? false,
             ocr: ocr,
-            ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
+            ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150,
+            token: ocr ? args["speechId"] as? String : nil
           )
           if ocr {
             result(waiting ? "waiting" : "submitted")
@@ -1016,29 +1037,41 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private func halt() {
+    trace(waitingReply?.token, "dropped")
+    for token in speechTokens.values { trace(token, "stopped") }
+    speechTokens.removeAll()
     waitingReply = nil
     pendingSpeech.removeAll()
     synthesizer.stopSpeaking(at: .immediate)
   }
 
+  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
+    trace(speechTokens[ObjectIdentifier(utterance)], "started")
+  }
+
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+    trace(speechTokens.removeValue(forKey: ObjectIdentifier(utterance)), "finished")
     guard pendingSpeech.remove(ObjectIdentifier(utterance)) != nil,
           let reply = waitingReply else { return }
     waitingReply = nil
     if ProcessInfo.processInfo.systemUptime <= reply.expires {
-      speak(reply.text, append: true, ocr: true, ratePercent: reply.rate)
+      speak(reply.text, append: true, ocr: true, ratePercent: reply.rate, token: reply.token)
+    } else {
+      trace(reply.token, "expired")
     }
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
+    trace(speechTokens.removeValue(forKey: ObjectIdentifier(utterance)), "cancelled")
     pendingSpeech.remove(ObjectIdentifier(utterance))
   }
 
-  private func speak(_ text: String, append: Bool, ocr: Bool, ratePercent: Float) {
+  private func speak(_ text: String, append: Bool, ocr: Bool, ratePercent: Float, token: String?) {
     // Keep only the latest rapid reply outside the synthesizer. A seek,
     // focus change, pause or replacement clears it along with spoken audio.
     if ocr && append && pendingSpeech.count >= 2 {
-      waitingReply = (text, ratePercent, ProcessInfo.processInfo.systemUptime + 1.2)
+      trace(waitingReply?.token, "replaced")
+      waitingReply = (text, ratePercent, ProcessInfo.processInfo.systemUptime + 1.2, token)
       return
     }
     if !append || pendingSpeech.count >= 2 { halt() }
@@ -1056,6 +1089,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
       AVSpeechUtteranceMaximumSpeechRate,
       max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * boundedPercent / 100)
     )
+    speechTokens[ObjectIdentifier(utterance)] = token
     pendingSpeech.insert(ObjectIdentifier(utterance))
     synthesizer.speak(utterance)
   }

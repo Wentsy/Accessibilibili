@@ -97,9 +97,62 @@ final class CaptionDecision {
     return cost.last <= limit;
   }
 
+  static final _han = RegExp(r'\p{Script=Han}', unicode: true);
+  static final _initialName = RegExp(r'^[a-z]{3,20}(?=[\u3400-\u9fff])');
+
+  // Only use after validating the original white strokes. Vision can split a
+  // speaker name, misread its colon, or attach taskbar glyphs to the same row.
+  bool matchesVisibleDialogue(String text) {
+    final anchor = _anchor;
+    if (anchor == null) return false;
+    final label = _label.firstMatch(text);
+    final speaker = label?.group(1)?.toLowerCase();
+    final original = _speaker;
+    if (speaker != null &&
+        original != null &&
+        speaker != original &&
+        !_similarLabel(speaker, original))
+      return false;
+    var a = anchor;
+    var b = _key(text.substring(label?.end ?? 0));
+    if (original != null && speaker == null) b = _dropLabel(b, original);
+    if (speaker != null && original == null) a = _dropLabel(a, speaker);
+    if (a == b) return true;
+    if (_meaningOf(a) != _meaningOf(b) || b.startsWith(a)) return false;
+    // Keep changes to embedded names, even when much of the line is static.
+    if (a.replaceAll(_han, '') != b.replaceAll(_han, '')) return false;
+    final left = _han.allMatches(a).map((m) => m[0]!).join();
+    final right = _han.allMatches(b).map((m) => m[0]!).join();
+    if (left.length < 3 || right.length < 3) return false;
+    return left.contains(right) || right.contains(left) || _related(a, b, true);
+  }
+
+  static String _dropLabel(String body, String label) {
+    final prefix = _initialName.firstMatch(body)?.group(0);
+    if (prefix == null) return body;
+    final name = _key(label);
+    return prefix == name || _similarLabel(prefix, name)
+        ? body.substring(prefix.length)
+        : body;
+  }
+
+  static bool _similarLabel(String a, String b) {
+    if (a == b) return true;
+    if (a.length < 5 || b.length < 5 || (a.length - b.length).abs() > 1)
+      return false;
+    var i = 0;
+    while (i < a.length && i < b.length && a[i] == b[i]) {
+      i++;
+    }
+    return a.substring(i + (a.length >= b.length ? 1 : 0)) ==
+        b.substring(i + (b.length >= a.length ? 1 : 0));
+  }
+
   // Returns a completed line or null while waiting / already spoken.
   String? observe(String text, double confidence, {bool sameStrokes = false}) {
     _blanks = 0;
+    final visualMatch = sameStrokes && matchesVisibleDialogue(text);
+    if (visualMatch && _spoken != null) return null;
     final label = _label.firstMatch(text);
     final speaker = label?.group(1)?.toLowerCase();
     var key = _key(text.substring(label?.end ?? 0));
@@ -115,8 +168,9 @@ final class CaptionDecision {
     // speaker change. Once spoken, require textual evidence as well.
     final related =
         anchor != null &&
-        !differentSpeaker &&
-        ((_spoken != null && _known(anchor, key)) ||
+        (!differentSpeaker || visualMatch) &&
+        (visualMatch ||
+            (_spoken != null && _known(anchor, key)) ||
             _related(anchor, key, sameStrokes) ||
             (_spoken == null &&
                 (_fragment(anchor, key) || _fragment(key, anchor))) ||

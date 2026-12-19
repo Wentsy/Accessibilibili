@@ -15,12 +15,14 @@ abstract final class CcSpeechOutput {
     String text,
     int ratePercent,
     bool append,
+    String speechId,
   ) async {
     try {
       return await _channel.invokeMethod<String>('speak', {
             'text': text,
             'append': append,
             'ocr': true,
+            'speechId': speechId,
             'ratePercent': ratePercent,
           }) ??
           'unknown';

@@ -1293,15 +1293,15 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           videoDetailController.ccSpeechSource == '畫面辨識 OCR')
         PopupMenuItem(
           onTap: () async {
-            final report = videoDetailController.plPlayerController.captionReport;
+            final report = await videoDetailController.plPlayerController.captionReport;
             if (report.isEmpty) {
               SmartDialog.showToast('尚無字幕辨識紀錄');
               return;
             }
             await Clipboard.setData(ClipboardData(text: report));
-            SmartDialog.showToast('已複製字幕診斷，不含字幕文字或影像');
+            SmartDialog.showToast('已複製字幕診斷，包含字幕與朗讀文字');
           },
-          child: const Text('複製字幕診斷'),
+          child: const Text('複製字幕診斷（含朗讀文字）'),
         ),
       PopupMenuItem(
         onTap: () => Get.toNamed('/download'),

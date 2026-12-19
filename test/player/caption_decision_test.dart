@@ -2,6 +2,41 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_decision.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('unchanged subtitle with a noisy speaker name is read once', () {
+    final d = CaptionDecision();
+    const line = 'Thariq：我刚才旁听了一会';
+    d.observe(line, .9);
+    expect(d.flush(), line);
+    for (final text in [
+      'Tharig：我刚才旁听了一会',
+      'Thari 我刚才旁听了一会',
+      'Thariq：我刚才旁聽了一会',
+      '我刚才旁听了一会',
+    ]) {
+      expect(d.matchesVisibleDialogue(text), true);
+      expect(d.observe(text, .95, sameStrokes: true), null);
+      expect(d.flush(), null);
+    }
+    expect(d.observe('Thariq：提个建议啊', .95), null);
+    expect(d.flush(), 'Thariq：提个建议啊');
+  });
+
+  test(
+    'appearance alone never overrides a new speaker, version or negation',
+    () {
+      final d = CaptionDecision();
+      d.observe('Thariq：我想用 GPT 5', .9);
+      d.flush();
+      for (final text in [
+        'Lauren：我想用 GPT 5',
+        'Thariq：我想用 GPT 6',
+        'Thariq：我不想用 GPT 5',
+        'Thariq：我想用 GPT 5 試試',
+      ]) {
+        expect(d.matchesVisibleDialogue(text), false);
+      }
+    },
+  );
   test(
     'learn clipped readings and their variants without losing an extension',
     () {

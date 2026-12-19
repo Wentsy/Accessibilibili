@@ -16,18 +16,44 @@ import 'chinese_caption.dart';
 final class CaptionOcr {
   CaptionOcr(this.speak, this.stop);
 
-  final Future<String> Function(String, bool) speak;
+  final Future<String> Function(String, bool, String) speak;
   CaptionRecovery _recovery = CaptionRecovery();
   int _speechId = 0;
-  final _events = <String>[];
+  static int _sequence = 0;
+  final _events = <({String line, String? id})>[];
   int _position = 0;
 
-  String get report => _events.join('\n');
+  Future<String> get report async {
+    final snapshot = _events.toList();
+    final states = <String, List<String>>{};
+    try {
+      final events = await _channel.invokeListMethod<Object?>('speechEvents');
+      for (final event in events ?? const []) {
+        if (event case {'id': String id, 'event': String state}) {
+          (states[id] ??= []).add(state);
+        }
+      }
+    } on PlatformException {
+      // Keep the local record if iOS cannot supply delegate events.
+    } on MissingPluginException {
+      // An older host may not expose the speech callbacks.
+    }
+    return snapshot
+        .map((e) {
+          final status = states[e.id];
+          return status == null ? e.line : "${e.line} [${status.join(' > ')}]";
+        })
+        .join('\n');
+  }
 
-  // Counts and status codes only. Never record text, identifiers or images.
-  void _record(String event) {
-    if (_events.length >= 96) _events.removeAt(0);
-    _events.add('$_position $event');
+  // In memory only. Bound each line and clear it with the playback session.
+  static String _preview(String text) => String.fromCharCodes(
+    text.replaceAll(RegExp(r'\s+'), ' ').runes.take(240),
+  );
+
+  void _record(String event, {String? id}) {
+    if (_events.length >= 160) _events.removeAt(0);
+    _events.add((line: '$_position $event', id: id));
   }
 
   final void Function() stop;
@@ -180,7 +206,8 @@ final class CaptionOcr {
       if (weak == 0 && chinese.isNotEmpty) _recovery.clearWeak();
       _record(
         'ms=$elapsed rows=${lines.length} $native weak=$weak '
-        'clean=${clean.length} zh=${chinese.length} selected=${selected.length}',
+        'clean=${clean.length} zh=${chinese.length} selected=${selected.length} '
+        'ocr=${_preview(selected.map((r) => r.text).join(" / "))}',
       );
       final deferred = _recovery.take(selected);
       if (deferred != null) unawaited(_submit(deferred, false));
@@ -213,7 +240,11 @@ final class CaptionOcr {
         ready = _decision.blank();
         if (ready == null) _history.update([]);
       } else if (selected.length == 1) {
-        if (_english.newChineseTurn) {
+        final row = selected.single;
+        final stableDialogue =
+            _ink.sameStrokes && _decision.matchesVisibleDialogue(row.text);
+        if (stableDialogue) _record('stable-dialogue');
+        if (_english.newChineseTurn && !stableDialogue) {
           final prior = _decision.flush();
           if (prior != null) _deliver([prior]);
           _deadline?.cancel();
@@ -222,7 +253,6 @@ final class CaptionOcr {
           _echo.newTurn(_clock.elapsedMilliseconds);
         }
         // Do not lock the first OCR guess while still collecting evidence.
-        final row = selected.single;
         ready = _decision.observe(
           row.text,
           scores[row.y] ?? 0,
@@ -301,9 +331,11 @@ final class CaptionOcr {
   Future<void> _submit(String text, bool append) async {
     final id = ++_speechId;
     _recovery.defer(null);
-    final status = await speak(text, append);
+    final token = (++_sequence).toString();
+    _record('send#$token append=$append text=${_preview(text)}', id: token);
+    final status = await speak(text, append, token);
     if (id != _speechId) return;
-    _record('speech=$status');
+    _record('speech#$token=$status');
     if (status == 'focus') _recovery.defer(text);
   }
 }
