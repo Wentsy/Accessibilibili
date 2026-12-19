@@ -25,6 +25,17 @@ abstract final class ChineseCaption {
   static bool language(String code) =>
       _language.hasMatch(code.trim().toLowerCase().replaceAll('_', '-'));
 
+  static final _latin = RegExp(r'[A-Za-zＡ-Ｚａ-ｚ]');
+  static final _latinScript = RegExp(r'\p{Script=Latin}', unicode: true);
+
+  // CC has reliable timing, so short replies and names need no OCR voting.
+  static String english(String text) {
+    if (!_latin.hasMatch(text) ||
+        _letter.hasMatch(text.replaceAll(_latinScript, '')))
+      return '';
+    return text.replaceAll(RegExp(r'\s+'), ' ').trim();
+  }
+
   static String extract(String text) {
     final lines = <String>{};
     for (final line in text.split(RegExp(r'[\r\n]+'))) {
@@ -74,7 +85,9 @@ final class CaptionHistory {
   String? update(List<String> lines, {bool confirmed = false}) {
     continuation = false;
     if (ocr) return _updateOcr(lines, confirmed);
-    final text = ChineseCaption.extract(lines.join('\n'));
+    final content = lines.join('\n');
+    var text = ChineseCaption.extract(content);
+    if (englishFallback && text.isEmpty) text = ChineseCaption.english(content);
     if (text.isEmpty) {
       if (++_blanks >= 2) reset();
       return null;
@@ -82,6 +95,12 @@ final class CaptionHistory {
     _blanks = 0;
     final symbols = _symbol.allMatches(text).toList();
     final key = symbols.map((m) => m[0]!).join().toLowerCase();
+    // A standalone "OpenAI" following "這是 OpenAI" is a new cue.
+    if (englishFallback &&
+        ChineseCaption._han.hasMatch(_last) !=
+            ChineseCaption._han.hasMatch(key)) {
+      _last = '';
+    }
     final previous = _last;
     if (key.isEmpty || key == previous) return null;
     // A partial OCR dropout or the previous top line scrolling away.

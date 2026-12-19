@@ -1146,6 +1146,8 @@ class VideoDetailController extends GetxController
       ...subtitles,
     };
     final tried = <String>{};
+    bool chinese(Subtitle sub) => ChineseCaption.language(sub.lan) ||
+        RegExp(r'中文|汉语|漢語|普通话|普通話|华语|華語|简体|繁體|中英|英中').hasMatch(sub.lanDoc ?? '');
     Future<bool> tryTracks(Iterable<Subtitle> candidates) async {
       for (final sub in candidates) {
         for (final url in sub.captionUrls) {
@@ -1154,7 +1156,9 @@ class VideoDetailController extends GetxController
           final body = await _subtitleBody(url);
           if (!current()) return false;
           if (body == null) continue;
-          final cues = CcSpeechCue.fromBilibili(body, chineseOnly: true);
+          final cues = chinese(sub)
+              ? CcSpeechCue.fromBilibili(body, preferChinese: true)
+              : CcSpeechCue.fromBilibili(body, chineseOnly: true);
           if (cues.isEmpty) continue;
           ccSpeechSource = sub.isAi ? 'AI CC 字幕' : 'CC 字幕';
           plPlayerController.setCcSpeechTrack(heroTag, part, cues, sub.lan);
@@ -1164,8 +1168,6 @@ class VideoDetailController extends GetxController
       return false;
     }
 
-    bool chinese(Subtitle sub) => ChineseCaption.language(sub.lan) ||
-        RegExp(r'中文|汉语|漢語|普通话|普通話|华语|華語|简体|繁體|中英|英中').hasMatch(sub.lanDoc ?? '');
     if (await tryTracks(tracks.where(chinese)) || !current()) return;
     // The app subtitle list can include tracks missing from the web player.
     if (!isFileSource && !_queriedVisualAppTracks) {
