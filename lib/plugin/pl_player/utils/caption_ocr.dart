@@ -165,9 +165,10 @@ final class CaptionOcr {
             (r['isolated'] == true || r['alternateIsolated'] == true),
       );
       final native =
-          "seen=${response['seen']} low=${response['rejected']} crop=${response['center']} width=${response['width']}% auto=${response['adaptive']} layer=$separated error=${response['failed']}";
+          "seen=${response['seen']} low=${response['rejected']} crop=${response['center']} width=${response['width']}% auto=${response['adaptive']} layer=$separated contrast=${response['contrast']} error=${response['failed']}";
       final rows = <CaptionRow>[];
       final scores = <double, double>{};
+      final agreed = <(double, String)>{};
       _previous = null;
       for (final line in lines) {
         if (line case {'text': String value, 'y': num y, 'height': num h}) {
@@ -181,6 +182,9 @@ final class CaptionOcr {
             'confidence': num score,
             'alternateConfidence': num otherScore,
           }) {
+            if (CaptionInk.agreed(value, score, other, otherScore)) {
+              agreed.add((y.toDouble(), value));
+            }
             text = CaptionInk.choose(
               value,
               score,
@@ -281,12 +285,21 @@ final class CaptionOcr {
           _echo.newTurn(_clock.elapsedMilliseconds);
         }
         // Do not lock the first OCR guess while still collecting evidence.
+        final instant =
+            !_decision.pending && agreed.contains((row.y, row.text));
         ready = _decision.observe(
           row.text,
           scores[row.y] ?? 0,
           sameStrokes: _ink.sameStrokes,
           rowY: row.y,
         );
+        if (instant &&
+            ready == null &&
+            _decision.pending &&
+            !_decision.waitingForQuestion) {
+          ready = _decision.flush();
+          if (ready != null) _record('same-frame');
+        }
       } else {
         final prior = _decision.flush();
         if (prior != null) {
@@ -337,6 +350,8 @@ final class CaptionOcr {
         now,
         changed: ready != null,
         weak: weak > 0,
+        elapsed: now - started,
+        pending: pending,
         pass: pass,
       );
       // Start-to-start cadence. The busy flag prevents overlapping captures.

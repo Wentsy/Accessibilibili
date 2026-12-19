@@ -757,10 +757,13 @@ private enum CaptionVision {
     let layered = (focused || (learned && top < 1.29)) && ink().layered
     let measured = focused || layered ? fit() : nil
     let isolate = layered && measured != nil
+    // A row of colored icons can defeat the normal crop estimator.
+    // Try a brighter foreground on the first recovery width only.
+    let suppressIcons = focused && focusWidth < 0.5 && !isolate && ink().colorClutter
     let narrowFirst = focused || isolate
     var lines = narrowFirst
       ? recognize(frame, bottom: retryLow, top: retryHigh, pass: .white,
-                  verify: true, window: measured, isolate: isolate, fallbackWidth: focusWidth, counts: counts)
+                  verify: true, window: measured, isolate: isolate, suppressIcons: suppressIcons, fallbackWidth: focusWidth, counts: counts)
       : read(first)
     // During a survey, desktop labels outside the learned subtitle row
     // must not consume the one available narrow retry.
@@ -839,7 +842,7 @@ private enum CaptionVision {
     }
     return ["lines": lines, "seen": counts.observations, "rejected": counts.rejected,
             "center": counts.focused, "width": counts.cropPercent,
-            "adaptive": counts.adaptive, "failed": counts.failed]
+            "adaptive": counts.adaptive, "contrast": suppressIcons, "failed": counts.failed]
   }
 
   // A one-dimensional brightness profile, not a retained video frame.
@@ -847,6 +850,7 @@ private enum CaptionVision {
     let columns: Data
     let layered: Bool
     let sharpness: Double
+    let colorClutter: Bool
   }
 
   private static func whiteColumns(_ frame: CVPixelBuffer, y: CGFloat) -> Profile {
@@ -870,12 +874,18 @@ private enum CaptionVision {
     var columns = [UInt8](repeating: 0, count: 448)
     var bright = [UInt32](repeating: 0, count: 56)
     var visible = bright
-    var white = 0, core = 0
+    var white = 0, core = 0, colored = 0, highlights = 0
     for row in 0..<24 {
       let bit = UInt32(1) << row
       for x in 32..<480 {
         let i = (row * 512 + x) * 4
         let value = min(pixels[i], pixels[i + 1], pixels[i + 2])
+        if x >= 156 && x < 356 {
+          if value > 205 { highlights += 1 }
+          if Int(max(pixels[i], pixels[i + 1], pixels[i + 2])) - Int(value) > 65 {
+            colored += 1
+          }
+        }
         let tile = (x - 32) / 8
         if value >= 96 { visible[tile] |= bit }
         if value > 160 {
@@ -891,7 +901,8 @@ private enum CaptionVision {
     let fraction = Double(core) / Double(max(1, white))
     let sharpness = white < 96 || fraction > 0.65 ? 0.15 : (fraction < 0.3 ? 0.42 : 0.30)
     return Profile(columns: Data(columns), layered: CaptionWindow.layered(bright, visible),
-                   sharpness: sharpness)
+                   sharpness: sharpness,
+                   colorClutter: colored >= 240 && highlights >= 100 && highlights < 1800)
   }
 
   private static func hasChinese(_ rows: [[String: Any]]) -> Bool {
@@ -907,7 +918,7 @@ private enum CaptionVision {
 
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                                 pass: Pass, verify: Bool = false, window: CaptionWindow? = nil,
-                                isolate: Bool = false, fallbackWidth: Double = 0,
+                                isolate: Bool = false, suppressIcons: Bool = false, fallbackWidth: Double = 0,
                                 referenceScale: Double? = nil, sharpness: Double? = nil,
                                 counts: Counts? = nil) -> [[String: Any]] {
     let centered = window != nil || fallbackWidth > 0
@@ -935,9 +946,9 @@ private enum CaptionVision {
       let density = window?.density ?? 0.25
       // Lift the black point only for overlapping text. Keep the
       // original color pass independent as a second reading.
-      let gain: CGFloat = isolate ? 2.05 : (density > 0.38 ? 1.85 : 1.65)
+      let gain: CGFloat = suppressIcons ? 2.7 : (isolate ? 2.05 : (density > 0.38 ? 1.85 : 1.65))
       let base: CGFloat = density < 0.16 ? -0.32 : (density > 0.38 ? -0.65 : -0.43)
-      let bias: CGFloat = isolate ? -0.94 : base
+      let bias: CGFloat = suppressIcons ? -1.62 : (isolate ? -0.94 : base)
       band = band.applyingFilter("CIMinimumComponent")
         .applyingFilter("CIColorMatrix", parameters: [
           "inputRVector": CIVector(x: gain, y: 0, z: 0, w: 0),

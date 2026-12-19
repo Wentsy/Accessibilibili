@@ -63,6 +63,19 @@ final class CaptionScan {
   }
 
   int _misses = 0;
+  int _burst = 0;
+
+  // Expedite the next observation only while waiting for evidence.
+  // Leave headroom between captures, including on slower devices.
+  int _interval(int elapsed, bool pending, bool weak) {
+    final retry = pending || (_misses > 0 && (_misses <= 2 || weak));
+    if (!retry || elapsed >= 400 || _burst >= 3) {
+      _burst = 0;
+      return 500;
+    }
+    _burst++;
+    return (elapsed + 95).clamp(310, 500);
+  }
 
   // Try short and long lines, then survey the full frame. Allow one
   // immediate confirmation of faint text without starving other layouts.
@@ -80,8 +93,13 @@ final class CaptionScan {
   bool _short = false;
 
   bool shouldAppend(int now, String text) {
-    final follow = _short && now - _lastSpeech <= 1200;
-    _short = CaptionDecision.dialogue(text).length <= 12;
+    final length = CaptionDecision.dialogue(text).trim().length;
+    final gap = now - _lastSpeech;
+    // Faster confirmation can deliver two turns almost together. A lone
+    // glyph should not cancel a sentence that has only just started.
+    final follow =
+        gap < 450 || (_short && gap <= 1200) || (length == 1 && gap <= 700);
+    _short = length <= 12;
     _lastSpeech = now;
     return follow;
   }
@@ -91,6 +109,8 @@ final class CaptionScan {
     int now, {
     required bool changed,
     bool weak = false,
+    bool pending = false,
+    int elapsed = 500,
     CaptionPass pass = CaptionPass.normal,
   }) {
     _learn(rows, now, pass, changed);
@@ -122,7 +142,7 @@ final class CaptionScan {
         if (top < 1) top = 1;
       }
     }
-    return 500;
+    return _interval(elapsed, pending, weak);
   }
 }
 
@@ -169,6 +189,16 @@ final class CaptionInk {
           a.substring(i + 1) == b.substring(i + 1);
     }
     return false;
+  }
+
+  // Two independent views of this frame can confirm a complete line.
+  // Keep the normal waiting period for partial, short or uncertain text.
+  static bool agreed(String first, num score, String other, num otherScore) {
+    if (score < .8 || otherScore < .8 || _han.allMatches(first).length < 4)
+      return false;
+    final a = first.replaceAll(_space, '');
+    if (RegExp(r'[，,、：:…⋯.「（(]$').hasMatch(a)) return false;
+    return a == other.replaceAll(_space, '');
   }
 
   static String choose(

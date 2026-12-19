@@ -3,6 +3,47 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('short bursts for pending turns only when processing has headroom', () {
+    final scan = CaptionScan();
+    const rows = [(text: '字幕換得很快', y: .16, height: .12)];
+    int step(int ms, bool waiting) =>
+        scan.observe(rows, 1000, changed: false, elapsed: ms, pending: waiting);
+    expect(step(135, false), 500);
+    expect(step(135, true), 310);
+    expect(step(300, true), 395);
+    expect(step(380, true), 475);
+    expect(step(125, true), 500);
+    expect(step(455, true), 500);
+    expect(step(185, false), 500);
+  });
+  test('recover quickly after misses then return to normal on a long gap', () {
+    final scan = CaptionScan();
+    for (var i = 0; i < 5; i++) {
+      expect(
+        scan.observe([], i * 500, changed: false, elapsed: 150),
+        i < 2 ? 310 : 500,
+      );
+    }
+  });
+  test('same frame requires strong agreement on a full caption', () {
+    expect(CaptionInk.agreed('他在使用 AI 工具', .9, '他在使用AI工具', .92), true);
+    for (final text in ['好嗎？', '未完成的一句，', '他還在說……', '這個數字是：']) {
+      expect(CaptionInk.agreed(text, .99, text, .99), false);
+    }
+    expect(CaptionInk.agreed('他在使用工具', .7, '他在使用工具', .95), false);
+    expect(CaptionInk.agreed('他在使用工具', .97, '他在試用工具', .95), false);
+  });
+  test(
+    'a fast turn or lone glyph cannot interrupt a just-started long line',
+    () {
+      for (final (delay, reply) in [(350, '輪到下一位發言'), (550, '好')]) {
+        final scan = CaptionScan();
+        expect(scan.shouldAppend(0, '這個故事要從很久很久以前開始說起'), false);
+        expect(scan.shouldAppend(delay, reply), true);
+      }
+    },
+  );
+
   test('another pass corroborates one glyph before speech', () {
     for (final (a, b) in [
       ('大家一起大乱活', '大家一起大乱斗'),
