@@ -665,7 +665,7 @@ private enum CaptionVision {
 
   static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                     retryLow: Double, retryHigh: Double, first: Pass, second: Pass,
-                    previous: String?, learned: Bool) -> [[String: Any]] {
+                    previous: String?, learned: Bool, centerRetry: Bool) -> [[String: Any]] {
     let started = ProcessInfo.processInfo.systemUptime
     func read(_ pass: Pass) -> [[String: Any]] {
       let narrow = pass != .normal
@@ -682,7 +682,16 @@ private enum CaptionVision {
       return (retryLow...retryHigh).contains(y)
     })
     if needsRecovery, ProcessInfo.processInfo.systemUptime - started < 0.32 {
-      let retry = read(second)
+      // A bright background beside a short subtitle can confuse Vision even
+      // in a shallow strip. Reuse the second pass, never queue another frame.
+      // A narrow first pass still needs its normal full-frame survey.
+      let retry: [[String: Any]]
+      if centerRetry && first == .normal {
+        retry = recognize(frame, bottom: retryLow, top: retryHigh,
+                          pass: .white, verify: true, centered: true)
+      } else {
+        retry = read(second)
+      }
       if lines.isEmpty || hasChinese(retry) {
         // Retain a second speaker when the retry recovered only one row.
         let extra: [[String: Any]] = checkBand ? lines.filter { row in
@@ -766,7 +775,7 @@ private enum CaptionVision {
   }
 
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
-                                pass: Pass, verify: Bool = false) -> [[String: Any]] {
+                                pass: Pass, verify: Bool = false, centered: Bool = false) -> [[String: Any]] {
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     guard bounds.width > 0, bounds.height > 0 else { return [] }
@@ -774,8 +783,9 @@ private enum CaptionVision {
     let unit = bounds.height * 0.32
     let low = floor(unit * CGFloat(bottom))
     let high = ceil(unit * CGFloat(top))
-    let strip = CGRect(x: bounds.minX, y: bounds.minY + low, width: bounds.width,
-                       height: high - low)
+    let inset = centered ? floor(bounds.width * 0.325) : CGFloat.zero
+    let strip = CGRect(x: bounds.minX + inset, y: bounds.minY + low,
+                       width: bounds.width - 2 * inset, height: high - low)
     var band = source.cropped(to: strip)
     if pass == .white {
       // Preserve white strokes while suppressing colored taskbar icons.
@@ -821,8 +831,11 @@ private enum CaptionVision {
     for observation in observations {
       // Keep watermark thresholds and tracking in fixed video coordinates.
       let raw = observation.boundingBox
-      let box = CGRect(x: raw.minX, y: (low + raw.minY * strip.height) / unit,
-                       width: raw.width, height: raw.height * strip.height / unit)
+      // Reproject both axes before joining fragments and comparing strokes.
+      let box = CGRect(x: (inset + raw.minX * strip.width) / bounds.width,
+                       y: (low + raw.minY * strip.height) / unit,
+                       width: raw.width * strip.width / bounds.width,
+                       height: raw.height * strip.height / unit)
       guard box.height < 0.48, let candidate = observation.topCandidates(1).first,
             candidate.confidence >= 0.45 else { continue }
       // A tiny corner credit can share the English subtitle baseline.
@@ -841,6 +854,12 @@ private enum CaptionVision {
     var lines: [[String: Any]] = []
     func addLine(_ span: CGRect, _ words: [String], _ confidence: Float) {
       guard !span.isNull, abs(span.midX - 0.5) <= 0.20 else { return }
+      // Never promote the middle of a long line cut off by the crop.
+      if centered {
+        let margin = (inset + strip.width * 0.04) / bounds.width
+        guard span.minX > margin, span.maxX < 1 - margin,
+              abs(span.midX - 0.5) < 0.065 else { return }
+      }
       lines.append(["text": words.joined(separator: " "), "pass": pass.rawValue,
                     "confidence": Double(confidence),
                     "left": Double(span.minX), "right": Double(span.maxX),
@@ -906,6 +925,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
         else { result(nil); return }
         let previous = args["previous"] as? String
         let learned = args["learned"] as? Bool ?? false
+        let centerRetry = args["centerRetry"] as? Bool ?? false
         PipPlugin.nextCaptionFrame(textureID) { frame in
           guard let frame, UIApplication.shared.applicationState == .active else {
             result(nil)
@@ -915,7 +935,8 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
             let lines = autoreleasepool {
               CaptionVision.lines(frame, bottom: bottom, top: top,
                                   retryLow: retryLow, retryHigh: retryHigh,
-                                  first: first, second: second, previous: previous, learned: learned)
+                                  first: first, second: second, previous: previous,
+                                  learned: learned, centerRetry: centerRetry)
             }
             DispatchQueue.main.async { result(lines) }
           }

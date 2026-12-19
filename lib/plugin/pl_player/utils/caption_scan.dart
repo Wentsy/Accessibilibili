@@ -63,6 +63,11 @@ final class CaptionScan {
   }
 
   int _misses = 0;
+
+  // Reserve one recovery pass after a miss for short, centered dialogue.
+  // Keep both full-width retry styles available during a longer gap.
+  bool get centerRetry => _misses % 3 == 1;
+
   int _lastSurvey = 0;
   int _lastSpeech = -2000;
   bool _short = false;

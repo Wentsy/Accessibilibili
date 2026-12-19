@@ -91,6 +91,7 @@ final class CaptionOcr {
         'id': textureId,
         'previous': _previous,
         'learned': retry != null,
+        'centerRetry': _scan.centerRetry,
         'bottom': window?.bottom ?? _scan.bottom,
         'top': window?.top ?? _scan.top,
         if (retry == null)

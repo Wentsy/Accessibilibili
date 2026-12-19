@@ -3,6 +3,22 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('center recovery rotates with wide retries and stops on a hit', () {
+    final scan = CaptionScan();
+    expect(scan.centerRetry, false);
+    for (var i = 0; i < 4; i++) {
+      scan.observe([], i * 500, changed: false);
+      expect(scan.centerRetry, i == 0 || i == 3);
+    }
+    scan.observe(
+      [(text: '「请问您有没有……', y: .15, height: .13)],
+      2000,
+      changed: true,
+      pass: CaptionPass.white,
+    );
+    expect(scan.centerRetry, false);
+  });
+
   test('a speaker name does not make a short response interruptible', () {
     final scan = CaptionScan();
     expect(scan.shouldAppend(0, 'Thariq：它能看整段录像'), false);
