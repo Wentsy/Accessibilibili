@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 
+import 'caption_band.dart';
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
 import 'caption_scan.dart';
@@ -22,6 +23,7 @@ final class CaptionOcr {
   CaptionOverlay _overlay = CaptionOverlay(null);
 
   void start(String? uploader) {
+    _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
     enabled = true;
   }
@@ -30,6 +32,7 @@ final class CaptionOcr {
   final _decision = CaptionDecision();
   Timer? _deadline;
   String? _previous;
+  CaptionBand _band = CaptionBand();
   CaptionScan _scan = CaptionScan();
   bool _busy = false;
   int _generation = 0;
@@ -46,6 +49,7 @@ final class CaptionOcr {
     _overlay.resetPosition();
     _ink.reset();
     _previous = null;
+    if (!enabled) _band = CaptionBand();
     _scan = CaptionScan();
     _next = 0;
     if (_speaking) stop();
@@ -73,12 +77,20 @@ final class CaptionOcr {
     final started = _clock.elapsedMilliseconds;
     try {
       // Only metadata and strings cross the platform channel.
+      final window = _band.window(started);
+      final retry = _band.retry(started);
       final lines = await _channel.invokeListMethod<Object?>('recognize', {
         'id': textureId,
         'previous': _previous,
-        'bottom': _scan.bottom,
-        'top': _scan.top,
-        ..._scan.retryBand(started),
+        'learned': retry != null,
+        'bottom': window?.bottom ?? _scan.bottom,
+        'top': window?.top ?? _scan.top,
+        if (retry == null)
+          ..._scan.retryBand(started)
+        else ...{
+          'retryLow': retry.low,
+          'retryHigh': retry.high,
+        },
         ..._scan.plan(started),
       });
       if (!current() ||
@@ -108,7 +120,10 @@ final class CaptionOcr {
           rows.add((text: text, y: y.toDouble(), height: h.toDouble()));
         }
       }
-      final selected = _overlay.select(rows);
+      final selected = _band.select(
+        _overlay.select(rows),
+        _clock.elapsedMilliseconds,
+      );
       Uint8List? profile;
       double left = 0, right = 1;
       if (selected.length == 1) {

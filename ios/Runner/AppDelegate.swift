@@ -665,7 +665,7 @@ private enum CaptionVision {
 
   static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                     retryLow: Double, retryHigh: Double, first: Pass, second: Pass,
-                    previous: String?) -> [[String: Any]] {
+                    previous: String?, learned: Bool) -> [[String: Any]] {
     let started = ProcessInfo.processInfo.systemUptime
     func read(_ pass: Pass) -> [[String: Any]] {
       let narrow = pass != .normal
@@ -673,10 +673,26 @@ private enum CaptionVision {
                        top: narrow ? retryHigh : top, pass: pass)
     }
     var lines = read(first)
-    let needsRecovery = !hasChinese(lines)
+    // During a survey, desktop labels outside the learned subtitle row
+    // must not consume the one available narrow retry.
+    let checkBand = learned && first == .normal
+    let needsRecovery = !hasChinese(lines.filter { row in
+      guard checkBand else { return true }
+      guard let y = row["y"] as? Double else { return false }
+      return (retryLow...retryHigh).contains(y)
+    })
     if needsRecovery, ProcessInfo.processInfo.systemUptime - started < 0.32 {
       let retry = read(second)
-      if hasChinese(retry) { lines = retry }
+      if hasChinese(retry) {
+        // Retain a second speaker when the retry recovered only one row.
+        let extra: [[String: Any]] = checkBand ? lines.filter { row in
+          guard let y = row["y"] as? Double else { return false }
+          return y < retryLow || y > retryHigh
+        } : []
+        lines = (retry + extra).sorted {
+          ($0["y"] as? Double ?? 0) > ($1["y"] as? Double ?? 0)
+        }
+      }
     }
     // Compare the original pixels, independent of the OCR pass and its zoom.
     let chinese = lines.indices.filter { hasChinese([lines[$0]]) }
@@ -889,6 +905,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
               bottom >= 0, top <= 1.3, top - bottom >= 0.3
         else { result(nil); return }
         let previous = args["previous"] as? String
+        let learned = args["learned"] as? Bool ?? false
         PipPlugin.nextCaptionFrame(textureID) { frame in
           guard let frame, UIApplication.shared.applicationState == .active else {
             result(nil)
@@ -898,7 +915,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
             let lines = autoreleasepool {
               CaptionVision.lines(frame, bottom: bottom, top: top,
                                   retryLow: retryLow, retryHigh: retryHigh,
-                                  first: first, second: second, previous: previous)
+                                  first: first, second: second, previous: previous, learned: learned)
             }
             DispatchQueue.main.async { result(lines) }
           }
