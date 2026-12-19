@@ -148,7 +148,7 @@ final class CaptionHistory {
           if (!key.startsWith(old) &&
               !old.startsWith(key) &&
               !old.endsWith(key) &&
-              _ocrVariant(old, key)) {
+              ocrVariant(old, key)) {
             reading = _readings.remove(old);
             break;
           }
@@ -241,7 +241,7 @@ final class CaptionHistory {
     r'[.．0-9０-９a-zａ-ｚ零〇一二两兩三四五六七八九十百千万萬亿億不没沒无無未非别別]',
   );
 
-  static bool _ocrVariant(String a, String b) {
+  static bool ocrVariant(String a, String b) {
     final shorter = a.length < b.length ? a.length : b.length;
     if (shorter < 6) return false;
     final limit = shorter >= 18 ? 2 : 1;

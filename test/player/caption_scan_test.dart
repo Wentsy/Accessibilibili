@@ -53,11 +53,11 @@ void main() {
     expect(ink.stabilize([row('第二句')], dark), ['第二句']);
   });
 
-  test('accelerate only during confirmation, never after speaking', () {
+  test('keep the half-second capture cadence even on a new line', () {
     final scan = CaptionScan();
     const rows = [(text: '沒問題', y: 0.16, height: 0.12)];
     expect(scan.observe(rows, 0, changed: true), 500);
-    expect(scan.observe(rows, 140, changed: false, confirming: true), 140);
+    expect(scan.observe(rows, 140, changed: false), 500);
     for (final t in [275, 550]) {
       expect(scan.observe(rows, t, changed: false), 500);
     }

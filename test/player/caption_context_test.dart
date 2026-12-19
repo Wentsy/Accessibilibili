@@ -66,7 +66,72 @@ void main() {
     expect(f.select([en], [], 500), []);
     expect(f.select([en], [], 1100), []);
     expect(f.select([en], [], 2200), []);
-    expect(f.select([en], [], 2500), [en]);
+    expect(f.select([en], [], 2500), []);
+    f.resetSamples();
+    expect(f.select([en], [], 8000), []);
+    expect(f.select([en], [], 8500), []);
+  });
+  test(
+    'stream: English above Chinese stays silent through missing Chinese',
+    () {
+      final f = EnglishFallback();
+      final cn = row('但這又不是實時渲染的畫面', .15);
+      final en = row('Okay, but this is not, like, live frames, though.', .35);
+      expect(f.select([en, cn], [cn], 0), [cn]);
+      for (int t = 500; t < 5000; t += 500) {
+        expect(f.select([en], [], t), []);
+      }
+      final next = row('This is just photos.', .34);
+      expect(f.select([next], [], 5000), []);
+      expect(f.select([next], [], 5500), []);
+      expect(
+        f
+            .select([row('不就幾張照片嗎', .15)], [row('不就幾張照片嗎', .15)], 6000)
+            .single
+            .text,
+        '不就幾張照片嗎',
+      );
+    },
+  );
+  test(
+    'a standalone English sentence on the Chinese baseline needs no long gap',
+    () {
+      final f = EnglishFallback();
+      final cn = row('現在開始示範');
+      final en = row('Let us get started.', .26);
+      expect(f.select([cn], [cn], 0), [cn]);
+      expect(f.select([en], [], 500), []);
+      expect(f.select([en], [], 1000), [en]);
+      expect(f.select([cn], [cn], 1500), [cn]);
+    },
+  );
+  test('do not confirm unrelated English in the same place', () {
+    final f = EnglishFallback();
+    expect(f.select([row('Post a reply')], [], 0), []);
+    expect(f.select([row('See more')], [], 500), []);
+  });
+  test(
+    'remember a rolling caption after a gap and a minor spelling change',
+    () {
+      read('但這又不是', 0);
+      expect(
+        echo.filter(
+          '實時渲染的畫面',
+          500,
+          continuation: true,
+          expanded: '但這又不是實時渲染的畫面',
+        ),
+        '實時渲染的畫面',
+      );
+      expect(read('但這又不是實時渲染的畫面', 2000), isNull);
+      expect(read('但這又不是實時渲染的畫靣', 2500), isNull);
+      expect(read('但這又是實時渲染的畫面', 2550), '但這又是實時渲染的畫面');
+    },
+  );
+  test('short echoes expire quickly', () {
+    read('這是照片', 0);
+    expect(read('這是照片', 1000), isNull);
+    expect(read('這是照片', 2000), '這是照片');
   });
   test('read standalone English AI terms and block URLs, paths, uploader', () {
     for (final text in ['AI', 'GPT-5', 'OpenAI', 'This is a test.']) {

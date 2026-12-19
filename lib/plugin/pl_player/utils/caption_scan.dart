@@ -79,7 +79,6 @@ final class CaptionScan {
     int now, {
     required bool changed,
     CaptionPass pass = CaptionPass.normal,
-    bool confirming = false,
   }) {
     _learn(rows, now, pass, changed);
     if (rows.isEmpty) {
@@ -105,8 +104,7 @@ final class CaptionScan {
         if (top < 1) top = 1;
       }
     }
-    // Only take a rapid follow-up while deciding what to speak.
-    return confirming ? 140 : 500;
+    return 500;
   }
 }
 

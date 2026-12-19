@@ -8,7 +8,8 @@ final class CaptionDecision {
   );
   static String dialogue(String line) => line.replaceFirst(_label, '');
   String? _speaker;
-  static const maxWaitMs = 460;
+  // Allow one more 500 ms sample plus recognition jitter before flushing.
+  static const maxWaitMs = 620;
   static final _noise = RegExp(
     r'(?<![0-9])[.．]|[.．](?![0-9])|[^\p{L}\p{N}.．]',
     unicode: true,

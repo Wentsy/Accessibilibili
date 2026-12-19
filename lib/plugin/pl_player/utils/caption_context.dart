@@ -1,5 +1,6 @@
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
+import 'chinese_caption.dart';
 
 /// A short speech history across OCR layout changes. Compare whole lines,
 /// not individual words in a running caption.
@@ -12,7 +13,12 @@ final class CaptionEcho {
 
   void reset() => _recent.clear();
 
-  String? filter(String text, int now, {required bool continuation}) {
+  String? filter(
+    String text,
+    int now, {
+    required bool continuation,
+    String? expanded,
+  }) {
     _recent.removeWhere((entry) => now - entry.time > 4000);
     final result = <String>[];
     final lines = text.split('。').where((s) => s.trim().isNotEmpty).toList();
@@ -32,7 +38,7 @@ final class CaptionEcho {
           .toLowerCase()
           .replaceAll(_noise, '');
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
-      final long = body.length >= 6;
+      final long = body.length >= 4;
       final duplicate =
           long &&
           _recent.any(
@@ -40,8 +46,14 @@ final class CaptionEcho {
                 (speaker.isEmpty ||
                     e.speaker.isEmpty ||
                     speaker == e.speaker) &&
-                (e.body == body ||
+                ((e.body == body &&
+                        (body.length >= 6 || now - e.time <= 1500)) ||
                     (!continuation &&
+                        now - e.time <= 2100 &&
+                        !body.startsWith(e.body) &&
+                        CaptionHistory.ocrVariant(e.body, body)) ||
+                    (body.length >= 6 &&
+                        !continuation &&
                         now - e.time <= 2200 &&
                         e.body.length > body.length &&
                         e.body.contains(body) &&
@@ -52,6 +64,18 @@ final class CaptionEcho {
       if (duplicate) continue;
       result.add(line);
       if (long) _recent.add((body: body, speaker: speaker, time: now));
+    }
+    // History emits only the new suffix of a running line. Also remember
+    // the complete caption so its return after an OCR gap is silent.
+    if (continuation && expanded != null && result.isNotEmpty) {
+      final dialogue = CaptionDecision.dialogue(expanded);
+      final body = dialogue.toLowerCase().replaceAll(_noise, '');
+      final speaker = expanded
+          .substring(0, expanded.length - dialogue.length)
+          .toLowerCase()
+          .replaceAll(_noise, '');
+      if (body.length >= 6)
+        _recent.add((body: body, speaker: speaker, time: now));
     }
     if (wrapped) _recent.add((body: joined, speaker: '', time: now));
     if (_recent.length > 16) _recent.removeRange(0, _recent.length - 16);
@@ -128,32 +152,69 @@ final class EnglishFallback {
       _word.hasMatch(text) &&
       text.length <= 160;
 
-  int _lastChinese = -10000;
+  CaptionRow? _primary;
+  CaptionRow? _translation;
+  // Compare vertical positions in the original strip, independent of zoom.
+  static bool _near(CaptionRow a, CaptionRow b) =>
+      (a.y - b.y).abs() < (a.height + b.height) * .31;
+
+  bool _allowed(CaptionRow row) {
+    final primary = _primary;
+    final translation = _translation;
+    if (primary == null) return true;
+    if (translation != null && _near(row, translation)) return false;
+    return _near(row, primary) && row.height >= primary.height * .62;
+  }
+
   int _lastEnglish = -10000;
   CaptionRow? _previous;
   bool _established = false;
+  void resetSamples() {
+    _previous = null;
+    _established = false;
+  }
+
   List<CaptionRow> select(
     List<CaptionRow> rows,
     List<CaptionRow> chinese,
     int now,
   ) {
     if (chinese.isNotEmpty) {
-      _lastChinese = now;
-      _previous = null;
-      _established = false;
+      final primary = chinese.reduce((a, b) => a.height >= b.height ? a : b);
+      _primary = primary;
+      if (_translation != null && _near(primary, _translation!)) {
+        _translation = null;
+      }
+      // Learn a parallel English row in either order. A missed Chinese
+      // line must never promote that translation after a timeout.
+      for (final other in rows) {
+        final distance = (other.y - primary.y).abs();
+        if (eligible(other.text) &&
+            distance >= primary.height * .7 &&
+            distance <= primary.height * 2.8 &&
+            other.height >= primary.height * .55) {
+          _translation = other;
+          break;
+        }
+      }
+      resetSamples();
       return chinese;
     }
-    if (now - _lastChinese < 1800) return const [];
+
     final possible = rows
         .where(
           (row) =>
               row.height >= .075 &&
               row.height <= .32 &&
               row.y <= .85 &&
-              eligible(row.text),
+              eligible(row.text) &&
+              _allowed(row),
         )
         .toList();
-    if (possible.isEmpty || possible.length > 2) return const [];
+    if (possible.isEmpty || possible.length > 2) {
+      resetSamples();
+      return const [];
+    }
     final row = possible.last;
     final old = _previous;
     final same =
@@ -162,14 +223,19 @@ final class EnglishFallback {
         (old.height - row.height).abs() < row.height * .35 &&
         now - _lastEnglish < 1400;
     if (!same) _established = false;
+    final sameText =
+        same &&
+        old.text.toLowerCase().replaceAll(CaptionEcho._noise, '') ==
+            row.text.toLowerCase().replaceAll(CaptionEcho._noise, '');
     final words = _word.allMatches(row.text).length;
     if (!_established &&
+        _primary == null &&
         words < 2 &&
         !RegExp(r'^[A-Z][A-Za-z0-9.+-]{1,18}$').hasMatch(row.text))
       return const [];
     _previous = row;
     _lastEnglish = now;
-    if (!same) return const [];
+    if (!_established && !sameText) return const [];
     _established = true;
     return possible
         .where(

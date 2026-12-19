@@ -27,6 +27,7 @@ final class CaptionOcr {
     _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
     _marks = CaptionMarks();
+    _english = EnglishFallback();
     enabled = true;
   }
 
@@ -52,7 +53,7 @@ final class CaptionOcr {
     _decision.reset();
     _history.reset();
     _echo.reset();
-    _english = EnglishFallback();
+    _english.resetSamples();
     _overlay.resetPosition();
     _ink.reset();
     _previous = null;
@@ -210,10 +211,9 @@ final class CaptionOcr {
         now,
         changed: ready != null,
         pass: pass,
-        confirming: _decision.pending,
       );
-      // Deduct processing time, but give slower devices a breather.
-      _next = (started + interval).clamp(now + 65, now + 500);
+      // Start-to-start cadence. The busy flag prevents overlapping captures.
+      _next = started + interval;
     } catch (_) {
       // Some decoder surfaces cannot be captured. Keep playback independent.
       _next = _clock.elapsedMilliseconds + 3000;
@@ -229,6 +229,7 @@ final class CaptionOcr {
       raw,
       _clock.elapsedMilliseconds,
       continuation: _history.continuation,
+      expanded: lines.length == 1 ? lines.single : null,
     );
     if (text == null) return;
     _speaking = true;
