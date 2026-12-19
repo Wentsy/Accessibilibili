@@ -170,6 +170,20 @@ final class CaptionDecision {
         _key(body.split(_boundary).last) == part;
   }
 
+  // A repeated interjection may disappear as one OCR box. Require a
+  // distinct clause and an exact suffix, never a single lost negation.
+  static bool _clippedLead(String prior, String key) {
+    if (key.length < 3) return false;
+    final body = dialogue(prior).trim();
+    final gap = _boundary.firstMatch(body);
+    if (gap == null || _key(body.substring(gap.end)) != key) return false;
+    final lead = _key(body.substring(0, gap.start));
+    if (lead.isEmpty || lead.length.isOdd || _number.hasMatch(lead))
+      return false;
+    final half = lead.length ~/ 2;
+    return lead.substring(0, half) == lead.substring(half);
+  }
+
   // Compare equal-length observations differing at one Han glyph.
   // Exclude numbers, Latin names and inserted or deleted negations.
   static bool _ambiguous(String a, String b) {
@@ -234,6 +248,9 @@ final class CaptionDecision {
     final prior = _spoken ?? _votes[anchor]?.text;
     if (prior != null &&
         (_tail(prior, key) ||
+            (_spoken != null &&
+                !changedTranslation &&
+                _clippedLead(prior, key)) ||
             (_spoken == null &&
                 _question.hasMatch(prior) &&
                 _tail(text, anchor))))

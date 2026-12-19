@@ -672,7 +672,7 @@ private enum CaptionVision {
 
   static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                     retryLow: Double, retryHigh: Double, first: Pass, second: Pass,
-                    previous: String?, learned: Bool, centerRetry: Bool) -> [String: Any] {
+                    previous: String?, learned: Bool, focusWidth: Double) -> [String: Any] {
     let counts = Counts()
     let started = ProcessInfo.processInfo.systemUptime
     func read(_ pass: Pass) -> [[String: Any]] {
@@ -680,27 +680,24 @@ private enum CaptionVision {
       return recognize(frame, bottom: narrow ? retryLow : bottom,
                        top: narrow ? retryHigh : top, pass: pass, counts: counts)
     }
-    var lines = read(first)
+    // Schedule recovery from the last *selected* subtitle, before unrelated
+    // desktop text or an expensive survey can consume the retry budget.
+    let focused = (0.30...0.70).contains(focusWidth)
+    var lines = focused
+      ? recognize(frame, bottom: retryLow, top: retryHigh, pass: .white,
+                  verify: true, focusWidth: focusWidth, counts: counts)
+      : read(first)
     // During a survey, desktop labels outside the learned subtitle row
     // must not consume the one available narrow retry.
-    let checkBand = learned && first == .normal
+    let checkBand = !focused && learned && first == .normal
     let needsRecovery = !hasChinese(lines.filter { row in
       guard checkBand else { return true }
       guard let y = row["y"] as? Double else { return false }
       return (retryLow...retryHigh).contains(y)
     })
     if needsRecovery, ProcessInfo.processInfo.systemUptime - started < 0.32 {
-      // A bright background beside a short subtitle can confuse Vision even
-      // in a shallow strip. Reuse the second pass, never queue another frame.
-      // A narrow first pass still needs its normal full-frame survey.
-      let retry: [[String: Any]]
-      if centerRetry && first == .normal {
-        retry = recognize(frame, bottom: retryLow, top: retryHigh,
-                          pass: .white, verify: true, centered: true, counts: counts)
-      } else {
-        retry = read(second)
-      }
-      if lines.isEmpty || hasChinese(retry) {
+      let retry = read(focused ? .normal : second)
+      if lines.isEmpty || (focused && !retry.isEmpty) || hasChinese(retry) {
         // Retain a second speaker when the retry recovered only one row.
         let extra: [[String: Any]] = checkBand ? lines.filter { row in
           guard let y = row["y"] as? Double else { return false }
@@ -729,7 +726,7 @@ private enum CaptionVision {
       if chinese.count == 1, !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
          ProcessInfo.processInfo.systemUptime - started < 0.22 {
         let radius = min(0.22, max(0.10, height * 0.86))
-        let check: Pass = first == .white ? .color : .white
+        let check: Pass = focused || first == .white ? .color : .white
         let alternatives = recognize(frame, bottom: max(0, y - radius),
                                      top: min(1.3, y + radius), pass: check, verify: true)
         let matches = alternatives.filter { row in
@@ -793,8 +790,9 @@ private enum CaptionVision {
   }
 
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
-                                pass: Pass, verify: Bool = false, centered: Bool = false,
+                                pass: Pass, verify: Bool = false, focusWidth: Double = 0,
                                 counts: Counts? = nil) -> [[String: Any]] {
+    let centered = focusWidth > 0
     if centered { counts?.focused = true }
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
@@ -803,7 +801,7 @@ private enum CaptionVision {
     let unit = bounds.height * 0.32
     let low = floor(unit * CGFloat(bottom))
     let high = ceil(unit * CGFloat(top))
-    let inset = centered ? floor(bounds.width * 0.325) : CGFloat.zero
+    let inset = centered ? floor(bounds.width * CGFloat(1 - focusWidth) / 2) : CGFloat.zero
     let strip = CGRect(x: bounds.minX + inset, y: bounds.minY + low,
                        width: bounds.width - 2 * inset, height: high - low)
     var band = source.cropped(to: strip)
@@ -970,7 +968,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
         else { result(nil); return }
         let previous = args["previous"] as? String
         let learned = args["learned"] as? Bool ?? false
-        let centerRetry = args["centerRetry"] as? Bool ?? false
+        let focusWidth = (args["focusWidth"] as? NSNumber)?.doubleValue ?? 0
         PipPlugin.nextCaptionFrame(textureID) { frame in
           guard let frame, UIApplication.shared.applicationState == .active else {
             result(nil)
@@ -981,7 +979,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
               CaptionVision.lines(frame, bottom: bottom, top: top,
                                   retryLow: retryLow, retryHigh: retryHigh,
                                   first: first, second: second, previous: previous,
-                                  learned: learned, centerRetry: centerRetry)
+                                  learned: learned, focusWidth: focusWidth)
             }
             DispatchQueue.main.async { result(lines) }
           }

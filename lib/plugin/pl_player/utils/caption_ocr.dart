@@ -139,7 +139,7 @@ final class CaptionOcr {
           'id': textureId,
           'previous': _previous,
           'learned': retry != null,
-          'centerRetry': _scan.centerRetry,
+          'focusWidth': _scan.focusWidth,
           'bottom': window?.bottom ?? _scan.bottom,
           'top': window?.top ?? _scan.top,
           if (retry == null)
@@ -195,6 +195,9 @@ final class CaptionOcr {
         }
       }
       final sample = _clock.elapsedMilliseconds;
+      final rawZh = rows
+          .where((r) => ChineseCaption.isChineseRow(r.text))
+          .length;
       final clean = _marks.filter(rows, sample);
       final chinese = _overlay.select(clean);
       final selected = _band.select(
@@ -208,7 +211,7 @@ final class CaptionOcr {
       if (weak == 0 && chinese.isNotEmpty) _recovery.clearWeak();
       _record(
         'ms=$elapsed rows=${lines.length} $native weak=$weak '
-        'clean=${clean.length} zh=${chinese.length} selected=${selected.length} '
+        'focus=${_scan.focusWidth} rawZh=$rawZh clean=${clean.length} zh=${chinese.length} selected=${selected.length} '
         'ocr=${_preview(selected.map((r) => r.text).join(" / "))}',
       );
       final deferred = _recovery.take(selected);
@@ -316,6 +319,7 @@ final class CaptionOcr {
         selected,
         now,
         changed: ready != null,
+        weak: weak > 0,
         pass: pass,
       );
       // Start-to-start cadence. The busy flag prevents overlapping captures.

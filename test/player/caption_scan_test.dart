@@ -5,10 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   test('center recovery rotates with wide retries and stops on a hit', () {
     final scan = CaptionScan();
-    expect(scan.centerRetry, false);
+    expect(scan.focusWidth, 0);
     for (var i = 0; i < 4; i++) {
       scan.observe([], i * 500, changed: false);
-      expect(scan.centerRetry, i == 0 || i == 3);
+      expect(scan.focusWidth, [.35, .58, 0, .35][i]);
     }
     scan.observe(
       [(text: '「请问您有没有……', y: .15, height: .13)],
@@ -16,7 +16,16 @@ void main() {
       changed: true,
       pass: CaptionPass.white,
     );
-    expect(scan.centerRetry, false);
+    expect(scan.focusWidth, 0);
+  });
+
+  test('a faint candidate gets one immediate repeat then coverage resumes', () {
+    final scan = CaptionScan();
+    scan.observe([], 0, changed: false);
+    for (var i = 1; i <= 4; i++) {
+      scan.observe([], i * 500, changed: false, weak: true);
+      expect(scan.focusWidth, [.35, .58, .58, 0][i - 1]);
+    }
   });
 
   test('a speaker name does not make a short response interruptible', () {

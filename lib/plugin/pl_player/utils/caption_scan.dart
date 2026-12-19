@@ -10,7 +10,7 @@ final class CaptionScan {
   bool _locked = false;
   int _checked = 0;
 
-  // Always include a normal survey. Promote a narrow pass only after it
+  // Periodically include a normal survey. Promote a narrow pass only after it
   // recovered different captions on the same baseline, never a static logo.
   Map<String, String> plan(int now) {
     final retry = _candidate != CaptionPass.normal
@@ -64,9 +64,16 @@ final class CaptionScan {
 
   int _misses = 0;
 
-  // Reserve one recovery pass after a miss for short, centered dialogue.
-  // Keep both full-width retry styles available during a longer gap.
-  bool get centerRetry => _misses % 3 == 1;
+  // Try short and long lines, then survey the full frame. Allow one
+  // immediate confirmation of faint text without starving other layouts.
+  double? _repeatWidth;
+  double get focusWidth =>
+      _repeatWidth ??
+      switch (_misses % 3) {
+        1 => .35,
+        2 => .58,
+        _ => 0.0,
+      };
 
   int _lastSurvey = 0;
   int _lastSpeech = -2000;
@@ -83,11 +90,17 @@ final class CaptionScan {
     List<CaptionRow> rows,
     int now, {
     required bool changed,
+    bool weak = false,
     CaptionPass pass = CaptionPass.normal,
   }) {
     _learn(rows, now, pass, changed);
+    if (rows.isEmpty && weak && _repeatWidth == null && focusWidth > 0) {
+      _repeatWidth = focusWidth;
+    } else {
+      _repeatWidth = null;
+      if (rows.isEmpty) _misses++;
+    }
     if (rows.isEmpty) {
-      _misses++;
       bottom = 0;
       top = _misses == 1 ? 1 : 1.3;
     } else {

@@ -2,6 +2,25 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_decision.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a clipped repeated opening leaves the spoken sentence intact', () {
+    for (final pair in [('没事没事， 这个我熟', '这个我熟'), ('等等，我來處理', '我來處理')]) {
+      final d = CaptionDecision();
+      final (full, tail) = pair;
+      d.observe(full, .89);
+      expect(d.observe(full, .89), full);
+      expect(d.observe(tail, .96), null);
+      expect(d.observe(full, .92), null);
+      expect(d.flush(), null);
+    }
+  });
+  test('keep separate speakers and real changes after a repeated opening', () {
+    final d = CaptionDecision();
+    d.observe('Alice：没事没事，交給我吧', .9);
+    d.flush();
+    expect(d.sameReading('Bob：交給我吧'), false);
+    expect(d.sameReading('交給我吧', changedTranslation: true), false);
+    expect(d.sameReading('別交給我吧'), false);
+  });
   test('learn a conflicting glyph anywhere in the current Chinese line', () {
     for (final pair in [
       ('這是今天的直撥內容', '這是今天的直播內容'),
