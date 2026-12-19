@@ -85,9 +85,55 @@ abstract final class CaptionProof {
   static final _cooperate = RegExp(
     r'(?:互相|相互|默契|密切|全力|積極|积极|請|请|需要你|需要大家|謝謝|谢谢|感謝|感谢)配合(?:一下|我|你|他|她|它|得|好|[啊呀了吧呢，。！？,.!? ]|$)',
   );
+  // A folder can be mistaken for an arriving document. Require a file
+  // operation or a second hypothesis, never replace 文件来 in isolation.
+  static final _folderAction = RegExp(
+    r'((?:打开|打開|新建|建立|创建|創建|切换|切換|选择|選擇|进入|進入|重命名|删除|刪除|指定|选中|選中|移到|存到|保存到|另存到|返回|更改|更換|更换)(?:这个|這個|那个|那個|一个|一個|新的|目标|目標)?文件)[来來夫央失](?=[吗嗎呢吧了，。？！!?、,\s]|$)',
+  );
+  static final _folderSwitch = RegExp(
+    r'(文件)[来來夫央失](?=\s*(?:了[吗嗎]|[吗嗎呢])?\s*[？?，,。！!]?\s*[换換搀攙掺摻挽焕]一下)',
+  );
+  static final _switchAction = RegExp(
+    r'((?:文件[夹夾]|資料夾|目录|目錄|路径|路徑|账号|帳號|头像|頭像|密码|密碼|壁纸|桌布|背景|字体|字體|设备|設備|浏览器|瀏覽器|语音|語音|输入法|輸入法)(?:了[吗嗎]|[吗嗎呢])?\s*[？?，,。！!]?\s*)[搀攙掺摻挽焕]一下(?=[吧啊呀呢，。！？,.!?\s]|$)',
+  );
+  static final _traditional = RegExp('[來夾攙摻換這個見嗎開選擇錄檔徑輸語]');
+  static final _switchGlyph = RegExp('[搀攙掺摻挽焕]');
+  static String _fixActions(String text) {
+    if (text.contains('文件')) {
+      String folder(Match m) =>
+          '${m[1]}${_traditional.hasMatch(text) ? '夾' : '夹'}';
+      text = text
+          .replaceAllMapped(_folderAction, folder)
+          .replaceAllMapped(_folderSwitch, folder);
+    }
+    if (text.contains('一下') && _switchGlyph.hasMatch(text)) {
+      text = text.replaceAllMapped(
+        _switchAction,
+        (m) => '${m[1]}${_traditional.hasMatch(text) ? '換' : '换'}一下',
+      );
+    }
+    return text;
+  }
+
+  static final _folderCue = RegExp(
+    r'(?:[看瞧][见見]|找到|打开|打開|[选選]擇?|建|入|存到|切[换換]|[这這那][个個])(?:[这這那一][个個])?$',
+  );
+
   static bool _supports(String observed, String alternative, int i) {
     final glyph = observed[i];
     switch (alternative[i]) {
+      case '夹':
+      case '夾':
+        return i >= 2 &&
+            observed.substring(i - 2, i) == '文件' &&
+            '来來夫央失'.contains(glyph) &&
+            _folderCue.hasMatch(observed.substring(0, i - 2)) &&
+            !observed.startsWith('来源', i) &&
+            !observed.startsWith('來源', i) &&
+            !observed.startsWith('失效', i) &&
+            !observed.startsWith('失踪', i) &&
+            !observed.startsWith('失敗', i) &&
+            !observed.startsWith('失败', i);
       case '合':
         if (i < 1 ||
             observed[i - 1] != '配' ||
@@ -269,7 +315,7 @@ abstract final class CaptionProof {
   static final _strayOverlay = RegExp(r'(我感[觉覺]不到它在干活)\s+[團团]$');
 
   static String clean(String s) {
-    var line = s.trim().replaceFirst(_gamePrefix, '');
+    var line = _fixActions(s.trim().replaceFirst(_gamePrefix, ''));
     line = line.replaceFirstMapped(_wolves, (m) => m[1]!);
     line = line.replaceFirst(_speaker, 'Thariq');
     if (line.contains('Search') || line.contains('ENG US')) {

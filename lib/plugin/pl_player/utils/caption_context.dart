@@ -12,9 +12,47 @@ final class CaptionEcho {
   );
   final _recent = <({String body, String speaker, int time})>[];
 
+  // A single utterance can be split into a question and a short action
+  // on the next scan. Keep its boundaries, not a global short-word ban.
+  static final _clause = RegExp(r'[？?，,！!：:；;。]\s*');
+  static final _action = RegExp(r'^[\u3400-\u9fff]{1,3}(?:一下|一遍|一次|看看|试试|試試)$');
+  static final _switch = RegExp(r'^[换換搀攙掺摻挽焕]一下$');
+  ({String head, String tail, String speaker, int time})? _split;
+
+  void _rememberSplit(String line, String speaker, int now) {
+    _split = null;
+    final cut = _clause
+        .allMatches(line)
+        .where((m) => m.end < line.length)
+        .lastOrNull;
+    if (cut == null) return;
+    final head = line
+        .substring(0, cut.start)
+        .toLowerCase()
+        .replaceAll(_noise, '');
+    final tail = line.substring(cut.end).replaceAll(_noise, '');
+    if (head.length >= 5 && _action.hasMatch(tail)) {
+      _split = (head: head, tail: tail, speaker: speaker, time: now);
+    }
+  }
+
+  bool _clipped(String body, String speaker, int now) {
+    final prior = _split;
+    if (prior == null ||
+        now - prior.time > 1450 ||
+        prior.time <= _turnStart ||
+        (speaker.isNotEmpty && speaker != prior.speaker))
+      return false;
+    if (body == prior.head || body == prior.tail) return true;
+    // Only accept a noisy action when the previously spoken verb is known.
+    return (prior.tail == '换一下' || prior.tail == '換一下') &&
+        _switch.hasMatch(body);
+  }
+
   int _turnStart = -1;
   void reset() {
     _turnStart = -1;
+    _split = null;
     _recent.clear();
   }
 
@@ -81,6 +119,7 @@ final class CaptionEcho {
           .toLowerCase()
           .replaceAll(_noise, '');
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
+      if (!continuation && _clipped(body, speaker, now)) continue;
       final long = body.length >= 4;
       // A short corrected phrase can reappear after a blank or layout reset.
       // Do not extend this to ordinary replies or to a new dialogue turn.
@@ -140,6 +179,7 @@ final class CaptionEcho {
                         !_latin.hasMatch(e.body))),
           );
       if (duplicate) continue;
+      _rememberSplit(dialogue, speaker, now);
       result.add(line);
       if (long || brief) _recent.add((body: body, speaker: speaker, time: now));
     }
@@ -152,8 +192,14 @@ final class CaptionEcho {
           .substring(0, expanded.length - dialogue.length)
           .toLowerCase()
           .replaceAll(_noise, '');
+      _rememberSplit(dialogue, speaker, now);
       if (body.length >= 6)
         _recent.add((body: body, speaker: speaker, time: now));
+    }
+    if (result.length > 1 &&
+        lines.length == result.length &&
+        lines.every((s) => CaptionDecision.dialogue(s) == s)) {
+      _rememberSplit(text, '', now);
     }
     if (wrapped) _recent.add((body: joined, speaker: '', time: now));
     if (_recent.length > 16) _recent.removeRange(0, _recent.length - 16);
