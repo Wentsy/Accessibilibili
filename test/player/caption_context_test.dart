@@ -8,8 +8,33 @@ void main() {
       (text: text, y: y, height: height);
   final echo = CaptionEcho();
   setUp(echo.reset);
+  test('changing English text cannot teach a Chinese subtitle as a logo', () {
+    final marks = CaptionMarks();
+    final cn = row('這裡有中文', .15, .09);
+    for (final t in [0, 500, 1000, 1500, 2000, 2500]) {
+      expect(marks.filter([row('New caption $t', .35), cn], t).last, cn);
+    }
+  });
   String? read(String line, int now) =>
       echo.filter(line, now, continuation: false);
+  test('a different parallel sentence protects similar Chinese dialogue', () {
+    final f = EnglishFallback();
+    void pair(String chinese, String english, int t) {
+      final cn = row(chinese, .15);
+      expect(f.select([row(english, .35), cn], [cn], t), [cn]);
+      if (f.newChineseTurn) echo.newTurn(t);
+    }
+
+    pair('我們今天去北京', 'Today we go to Beijing', 0);
+    read('我們今天去北京', 0);
+    pair('我們今天去北亰', 'Today we go to Beijng', 500);
+    expect(f.newChineseTurn, false);
+    expect(read('我們今天去北亰', 500), isNull);
+    pair('我們明天去北京', 'Leaving for Beijing tomorrow', 1000);
+    expect(f.newChineseTurn, true);
+    expect(read('我們明天去北京', 1000), '我們明天去北京');
+    expect(read('我們明天去北京', 1500), isNull);
+  });
   test('reflow does not repeat a sentence in either direction', () {
     read('今天我們。來看新聞', 0);
     expect(read('今天我們來看新聞', 300), isNull);

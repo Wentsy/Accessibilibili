@@ -11,7 +11,15 @@ final class CaptionEcho {
   );
   final _recent = <({String body, String speaker, int time})>[];
 
-  void reset() => _recent.clear();
+  int _turnStart = -1;
+  void reset() {
+    _turnStart = -1;
+    _recent.clear();
+  }
+
+  // Still reject exact echoes across a change of translation, but do not
+  // merge two similar Chinese sentences belonging to distinct turns.
+  void newTurn(int now) => _turnStart = now;
 
   String? filter(
     String text,
@@ -48,11 +56,13 @@ final class CaptionEcho {
                     speaker == e.speaker) &&
                 ((e.body == body &&
                         (body.length >= 6 || now - e.time <= 1500)) ||
-                    (!continuation &&
+                    (e.time > _turnStart &&
+                        !continuation &&
                         now - e.time <= 2100 &&
                         !body.startsWith(e.body) &&
                         CaptionHistory.ocrVariant(e.body, body)) ||
-                    (body.length >= 6 &&
+                    (e.time > _turnStart &&
+                        body.length >= 6 &&
                         !continuation &&
                         now - e.time <= 2200 &&
                         e.body.length > body.length &&
@@ -112,6 +122,11 @@ final class CaptionMarks {
           if ((row.y - other.y).abs() < other.height * .85 ||
               row.height > other.height * .88)
             continue;
+          // Changing English OCR guesses cannot turn the smaller Chinese
+          // translation underneath them into a permanent watermark.
+          if (ChineseCaption.isChineseRow(row.text) &&
+              !ChineseCaption.isChineseRow(other.text))
+            continue;
           final partner = other.text.toLowerCase().replaceAll(_noise, '');
           if (partner.length >= 3 && partner != key) {
             if (mark.partners.length < 3) mark.partners.add(partner);
@@ -152,6 +167,15 @@ final class EnglishFallback {
       _word.hasMatch(text) &&
       text.length <= 160;
 
+  bool newChineseTurn = false;
+  static bool _differentSentence(String before, String after) {
+    Set<String> words(String s) =>
+        _word.allMatches(s.toLowerCase()).map((m) => m[0]!).toSet();
+    final a = words(before);
+    final b = words(after);
+    return a.difference(b).length >= 2 && b.difference(a).length >= 2;
+  }
+
   CaptionRow? _primary;
   CaptionRow? _translation;
   // Compare vertical positions in the original strip, independent of zoom.
@@ -179,8 +203,10 @@ final class EnglishFallback {
     List<CaptionRow> chinese,
     int now,
   ) {
+    newChineseTurn = false;
     if (chinese.isNotEmpty) {
       final primary = chinese.reduce((a, b) => a.height >= b.height ? a : b);
+      final previous = _primary;
       _primary = primary;
       if (_translation != null && _near(primary, _translation!)) {
         _translation = null;
@@ -193,6 +219,14 @@ final class EnglishFallback {
             distance >= primary.height * .7 &&
             distance <= primary.height * 2.8 &&
             other.height >= primary.height * .55) {
+          final prior = _translation;
+          newChineseTurn =
+              chinese.length == 1 &&
+              previous != null &&
+              previous.text != primary.text &&
+              prior != null &&
+              _near(prior, other) &&
+              _differentSentence(prior.text, other.text);
           _translation = other;
           break;
         }

@@ -168,6 +168,14 @@ final class CaptionOcr {
         ready = _decision.blank();
         if (ready == null) _history.update([]);
       } else if (selected.length == 1) {
+        if (_english.newChineseTurn) {
+          final prior = _decision.flush();
+          if (prior != null) _deliver([prior]);
+          _deadline?.cancel();
+          _deadline = null;
+          _decision.reset();
+          _echo.newTurn(_clock.elapsedMilliseconds);
+        }
         // Do not lock the first OCR guess while still collecting evidence.
         final row = selected.single;
         ready = _decision.observe(
