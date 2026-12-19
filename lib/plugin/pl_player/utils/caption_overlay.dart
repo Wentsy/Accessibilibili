@@ -19,6 +19,54 @@ final class CaptionOverlay {
   final _seen = <String, ({double y, String above, int changes, int frame})>{};
   int _frame = 0;
 
+  static final _drive = RegExp(r'\b[A-Za-z]\s*[:：]\s*[\\/＼]');
+  static final _prompt = RegExp(
+    r'^(?:PS\s+)?[a-z]\s*[:：]\s*[\\/＼][^>＞\n]*[>＞]',
+    caseSensitive: false,
+  );
+  static final _han = RegExp(r'[\u3400-\u9fff]');
+  CaptionRow? _baseline;
+  int _samples = 0;
+  int _lastHit = 0;
+
+  void resetPosition() {
+    _baseline = null;
+    _samples = 0;
+  }
+
+  bool _interface(CaptionRow row, String text) {
+    // A path with a stray OCR glyph is not a mixed-language sentence.
+    final drive = _drive.firstMatch(text);
+    if (drive != null) {
+      if (_prompt.hasMatch(text)) return true;
+      final prefix = text.substring(0, drive.start);
+      if (!_han.hasMatch(prefix) && _han.allMatches(text).length < 2)
+        return true;
+    }
+    final base = _baseline;
+    if (base == null || _samples < 2) return false;
+    final distance = (row.y - base.y).abs();
+    if (distance < base.height * 0.85) return false;
+    if (drive != null && row.height < base.height * 0.8) return true;
+    return distance > base.height * 2.2 && row.height < base.height * 0.62;
+  }
+
+  void _track(List<CaptionRow> rows) {
+    if (rows.isEmpty) return;
+    final base = _baseline;
+    final row = rows.reduce((a, b) => a.height >= b.height ? a : b);
+    if (base != null && _samples >= 2 && row.height < base.height * 0.65) {
+      return;
+    }
+    final consistent =
+        base != null &&
+        (row.y - base.y).abs() < base.height * 0.65 &&
+        (row.height - base.height).abs() < base.height * 0.35;
+    _samples = consistent ? _samples + 1 : 1;
+    _baseline = row;
+    _lastHit = _frame;
+  }
+
   bool _signature(String line) {
     if (line.length <= 36 && _credit.matchAsPrefix(line) != null) return true;
     final key = _key(line);
@@ -45,6 +93,7 @@ final class CaptionOverlay {
 
   List<CaptionRow> select(List<CaptionRow> rows) {
     ++_frame;
+    if (_frame - _lastHit > 5) resetPosition();
     _seen.removeWhere((_, v) => _frame - v.frame > 16);
     final result = <CaptionRow>[];
     CaptionRow? main;
@@ -67,6 +116,7 @@ final class CaptionOverlay {
         text = text.substring(0, marker.start).trimRight();
       }
       if (_signature(text) || !ChineseCaption.isChineseRow(text)) continue;
+      if (_interface(row, text)) continue;
       final key = _key(text);
       final old = _seen[key];
       final stable = old != null && (old.y - row.y).abs() < 0.035;
@@ -98,6 +148,7 @@ final class CaptionOverlay {
       result.add((text: text, y: row.y, height: row.height));
       main ??= row;
     }
+    _track(result);
     return result;
   }
 }

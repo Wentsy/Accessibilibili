@@ -5,6 +5,44 @@ void main() {
   CaptionRow row(String text, double y, [double height = 0.15]) =>
       (text: text, y: y, height: height);
 
+  test('console prompts and stray characters do not become dialogue', () {
+    final f = CaptionOverlay(null);
+    for (final text in [
+      r'C:\Program Files',
+      r'C:\Program Files 口',
+      r'PS C:\Users\測試者> git status',
+      r'D：＼工作目錄＞執行',
+    ]) {
+      expect(f.filter([row(text, 0.4)]), <String>[]);
+    }
+    for (final text in [
+      r'請開啟 C:\Program Files',
+      r'C:\Program Files 是安裝目錄',
+      '這個是 PowerShell 和 VS Code',
+    ]) {
+      expect(f.filter([row(text, 0.17)]), [text]);
+    }
+  });
+
+  test('learn the subtitle band, ignore distant small UI and reacquire', () {
+    final f = CaptionOverlay(null);
+    f.filter([row('第一句', 0.17)]);
+    f.filter([row('第二句', 0.16)]);
+    final ui = row('命令提示字元', 0.65, 0.07);
+    expect(f.filter([ui, row('第三句', 0.16)]), ['第三句']);
+    expect(f.filter([row(r'路徑 C:\Program Files', 0.6, 0.09)]), <String>[]);
+    expect(f.filter([row('上排', 0.34, 0.11), row('下排', 0.16)]), ['上排', '下排']);
+    expect(f.filter([row('位置上移', 0.75)]), ['位置上移']);
+    f.resetPosition();
+    expect(f.filter([ui]), ['命令提示字元']);
+    f.filter([row('位置上移', 0.75)]);
+    f.filter([row('位置上移', 0.75)]);
+    for (var i = 0; i < 6; i++) {
+      f.filter([]);
+    }
+    expect(f.filter([row('另一個場景', 0.16, 0.07)]), ['另一個場景']);
+  });
+
   test('suppress uploader credits including a single misread glyph', () {
     final f = CaptionOverlay('不吃鱼的熊404');
     expect(f.filter([row('今天在 HBO 試鏡 字校：不吃鱼的熊404', 0.35)]), ['今天在 HBO 試鏡']);

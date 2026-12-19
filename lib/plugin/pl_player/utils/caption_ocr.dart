@@ -43,6 +43,7 @@ final class CaptionOcr {
     _deadline = null;
     _decision.reset();
     _history.reset();
+    _overlay.resetPosition();
     _ink.reset();
     _previous = null;
     _scan = CaptionScan();

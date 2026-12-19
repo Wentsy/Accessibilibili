@@ -834,7 +834,13 @@ private enum CaptionVision {
       var span = CGRect.null
       var words: [String] = []
       var confidence: Float = 1
+      let tallest = row.map { $0.box.height }.max() ?? 0
       for part in row.sorted(by: { $0.box.minX < $1.box.minX }) {
+        // Drop tiny console fragments before joining a mixed-language row.
+        // Keep paths rendered at the same size as the dialogue.
+        if part.box.height < tallest * 0.68,
+           part.text.range(of: #"\b[A-Za-z]\s*[:：]\s*[\\/＼]"#,
+                           options: .regularExpression) != nil { continue }
         if !span.isNull && part.box.minX - span.maxX > 0.08 {
           addLine(span, words, confidence)
           span = .null
