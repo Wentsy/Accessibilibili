@@ -3,15 +3,25 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('probe only between full surveys when time permits', () {
+    final scan = CaptionScan();
+    expect(scan.probeDelay(0, 105, 500), 230);
+    expect(scan.probeDelay(300, 105, 500), null);
+    expect(scan.probeDelay(500, 285, 500), 350);
+    expect(scan.probeDelay(1000, 286, 500), null);
+    expect(scan.probeDelay(1000, 145, 255), null);
+    expect(scan.probeDelay(1000, 220, 500), 285);
+  });
+
   test('short bursts for pending turns only when processing has headroom', () {
     final scan = CaptionScan();
     const rows = [(text: '字幕換得很快', y: .16, height: .12)];
     int step(int ms, bool waiting) =>
         scan.observe(rows, 1000, changed: false, elapsed: ms, pending: waiting);
     expect(step(135, false), 500);
-    expect(step(135, true), 310);
-    expect(step(300, true), 395);
-    expect(step(380, true), 475);
+    expect(step(135, true), 255);
+    expect(step(300, true), 375);
+    expect(step(380, true), 455);
     expect(step(125, true), 500);
     expect(step(455, true), 500);
     expect(step(185, false), 500);
@@ -21,7 +31,7 @@ void main() {
     for (var i = 0; i < 5; i++) {
       expect(
         scan.observe([], i * 500, changed: false, elapsed: 150),
-        i < 2 ? 310 : 500,
+        i < 2 ? 255 : 500,
       );
     }
   });

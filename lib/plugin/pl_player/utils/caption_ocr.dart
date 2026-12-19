@@ -81,6 +81,8 @@ final class CaptionOcr {
   bool _busy = false;
   int _generation = 0;
   int _next = 0;
+  int _surveyDue = 0;
+  Uint8List? _probe;
   final _history = CaptionHistory(ocr: true, englishFallback: true);
   final _echo = CaptionEcho();
   CaptionMarks _marks = CaptionMarks();
@@ -103,6 +105,7 @@ final class CaptionOcr {
     _ink.reset();
     _previous = null;
     if (!enabled) _band = CaptionBand();
+    _probe = null;
     _scan = CaptionScan();
     _next = 0;
     if (_speaking) stop();
@@ -119,19 +122,25 @@ final class CaptionOcr {
     }
     _position = position.inMilliseconds;
     _busy = true;
-    _next = _clock.elapsedMilliseconds + 500;
-    unawaited(_read(textureId, _generation));
+    final now = _clock.elapsedMilliseconds;
+    final probe = now + 90 < _surveyDue && _band.retry(now) != null
+        ? _probe
+        : null;
+    _probe = null;
+    _next = probe == null ? now + 500 : _surveyDue;
+    unawaited(_read(textureId, _generation, probe));
   }
 
-  Future<void> _read(int textureId, int generation) async {
+  Future<void> _read(int textureId, int generation, Uint8List? probe) async {
     bool current() =>
         enabled &&
         generation == _generation &&
         WidgetsBinding.instance.lifecycleState == ui.AppLifecycleState.resumed;
     final started = _clock.elapsedMilliseconds;
+    final originalDue = _surveyDue;
     try {
       // Only metadata and strings cross the platform channel.
-      final window = _band.window(started);
+      final window = probe == null ? _band.window(started) : null;
       final retry = _band.retry(started);
       final response = await _channel.invokeMapMethod<String, Object?>(
         'recognize',
@@ -139,7 +148,8 @@ final class CaptionOcr {
           'id': textureId,
           'previous': _previous,
           'learned': retry != null,
-          'focusWidth': _scan.focusWidth,
+          if (probe != null) 'probe': probe,
+          'focusWidth': probe != null ? .58 : _scan.focusWidth,
           'bottom': window?.bottom ?? _scan.bottom,
           'top': window?.top ?? _scan.top,
           if (retry == null)
@@ -148,7 +158,12 @@ final class CaptionOcr {
             'retryLow': retry.low,
             'retryHigh': retry.high,
           },
-          ..._scan.plan(started),
+          if (probe == null)
+            ..._scan.plan(started)
+          else ...{
+            'first': 'normal',
+            'second': 'white',
+          },
         },
       );
       if (!current()) return;
@@ -157,6 +172,7 @@ final class CaptionOcr {
         _record(response == null ? 'no-frame' : 'late $elapsed');
         return;
       }
+      if (response['skip'] == true) return;
       var weak = 0;
       final lines = response['lines'] as List;
       final separated = lines.any(
@@ -215,6 +231,7 @@ final class CaptionOcr {
           rows.add((text: text, y: y.toDouble(), height: h.toDouble()));
         }
       }
+      if (probe != null && rows.isEmpty) return;
       final sample = _clock.elapsedMilliseconds;
       final rawZh = rows
           .where((r) => ChineseCaption.isChineseRow(r.text))
@@ -232,9 +249,10 @@ final class CaptionOcr {
       if (weak == 0 && chinese.isNotEmpty) _recovery.clearWeak();
       _record(
         'ms=$elapsed rows=${lines.length} $native weak=$weak '
-        'focus=${_scan.focusWidth} rawZh=$rawZh clean=${clean.length} zh=${chinese.length} selected=${selected.length} '
+        'probe=${probe != null} focus=${probe == null ? _scan.focusWidth : .58} rawZh=$rawZh clean=${clean.length} zh=${chinese.length} selected=${selected.length} '
         'ocr=${_preview(selected.map((r) => r.text).join(" / "))}',
       );
+      if (probe != null && selected.isEmpty) return;
       final deferred = _recovery.take(selected);
       if (deferred != null) unawaited(_submit(deferred, false));
       Uint8List? profile;
@@ -355,12 +373,26 @@ final class CaptionOcr {
         pass: pass,
       );
       // Start-to-start cadence. The busy flag prevents overlapping captures.
-      _next = started + interval;
+      _surveyDue = started + interval;
+      _next = _surveyDue;
+      if (probe != null) {
+        // Preserve a full survey after a speculative hit as well.
+        _next = _next < originalDue ? _next : originalDue;
+      } else if (profile != null &&
+          retry != null &&
+          !pending &&
+          (selected.single.y - (retry.low + retry.high) / 2).abs() < .04) {
+        final delay = _scan.probeDelay(started, now - started, interval);
+        if (delay != null) {
+          _probe = profile;
+          _next = started + delay;
+        }
+      }
     } catch (error) {
       if (!current()) return;
       _record('exception ${error.runtimeType}');
       // Some decoder surfaces cannot be captured. Keep playback independent.
-      _next = _clock.elapsedMilliseconds + 3000;
+      _next = probe == null ? _clock.elapsedMilliseconds + 3000 : originalDue;
     } finally {
       _busy = false;
     }

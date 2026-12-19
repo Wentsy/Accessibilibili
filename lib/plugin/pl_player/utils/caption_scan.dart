@@ -64,6 +64,15 @@ final class CaptionScan {
 
   int _misses = 0;
   int _burst = 0;
+  int _probeAfter = 0;
+
+  // A probe is optional. Keep the original full scan appointment when
+  // there is little spare time, an unresolved reading or a recent probe.
+  int? probeDelay(int started, int elapsed, int interval) {
+    if (interval < 500 || elapsed > 285 || started < _probeAfter) return null;
+    _probeAfter = started + 500;
+    return (elapsed + 65).clamp(230, 350);
+  }
 
   // Expedite the next observation only while waiting for evidence.
   // Leave headroom between captures, including on slower devices.
@@ -74,7 +83,7 @@ final class CaptionScan {
       return 500;
     }
     _burst++;
-    return (elapsed + 95).clamp(310, 500);
+    return (elapsed + 75).clamp(255, 500);
   }
 
   // Try short and long lines, then survey the full frame. Allow one

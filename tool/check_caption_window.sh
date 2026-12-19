@@ -15,6 +15,13 @@ func sample(_ ranges: [Range<Int>], level: UInt8 = 6) -> Data {
   return ink
 }
 func check() {
+  let previous = sample([144..<280])
+  precondition(!CaptionWindow.changed(previous, previous))
+  precondition(!CaptionWindow.changed(previous, sample([144..<288])))
+  precondition(CaptionWindow.changed(previous, sample([184..<328])))
+  precondition(!CaptionWindow.changed(previous, Data(count: 448)))
+  precondition(!CaptionWindow.changed(previous, sample([0..<448], level: 24)))
+
   var bright = [UInt32](repeating: 0, count: 56)
   for i in 21..<34 { bright[i] = 0xffff }
   var visible = bright

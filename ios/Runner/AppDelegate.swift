@@ -681,6 +681,27 @@ private struct CaptionWindow {
     return before.filter(small).count >= 2 && after.filter(small).count >= 2
   }
 
+  // Probe only the subtitle strip, in fixed video coordinates. Ignore
+  // sparse icon motion and reject large, bright scene changes.
+  static func changed(_ old: Data, _ current: Data) -> Bool {
+    guard current.count == 448, old.count == 448 else { return false }
+    var ink = 0, delta = 0, active = 0, changed = 0
+    for start in stride(from: 0, to: 448, by: 8) {
+      var sum = 0, difference = 0
+      for i in start..<(start + 8) {
+        sum += Int(current[i])
+        difference += abs(Int(current[i]) - Int(old[i]))
+      }
+      if sum >= 18 && sum <= 144 {
+        active += 1
+        if difference >= 15 { changed += 1 }
+      }
+      ink += sum
+      delta += difference
+    }
+    return active >= 3 && changed >= 2 && ink >= 96 && ink < 4200 && delta >= 65
+  }
+
   static func fit(_ ink: Data, generous: Bool) -> CaptionWindow? {
     guard ink.count == 448 else { return nil }
     var first = -1, last = -1, mass = 0, blocks = 0
@@ -728,7 +749,7 @@ private enum CaptionVision {
 
   static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                     retryLow: Double, retryHigh: Double, first: Pass, second: Pass,
-                    previous: String?, learned: Bool, focusWidth: Double) -> [String: Any] {
+                    previous: String?, learned: Bool, focusWidth: Double, probe: Data?) -> [String: Any] {
     let counts = Counts()
     let started = ProcessInfo.processInfo.systemUptime
     let baseline = (retryLow + retryHigh) / 2
@@ -739,6 +760,9 @@ private enum CaptionVision {
       let data = whiteColumns(frame, y: CGFloat(baseline))
       profile = data
       return data
+    }
+    if let prior = probe, !CaptionWindow.changed(prior, ink().columns) {
+      return ["skip": true]
     }
     func fit() -> CaptionWindow? {
       return CaptionWindow.fit(ink().columns, generous: focusWidth > 0.5)
@@ -759,7 +783,10 @@ private enum CaptionVision {
     let isolate = layered && measured != nil
     // A row of colored icons can defeat the normal crop estimator.
     // Try a brighter foreground on the first recovery width only.
-    let suppressIcons = focused && focusWidth < 0.5 && !isolate && ink().colorClutter
+    // The wider recovery pass can also encounter small dim icons below
+    // bright text. Preserve a normal exposure for at least one retry.
+    let suppressIcons = focused && !isolate && (focusWidth < 0.5
+      ? ink().colorClutter : (!ink().colorClutter && ink().brightText))
     let narrowFirst = focused || isolate
     var lines = narrowFirst
       ? recognize(frame, bottom: retryLow, top: retryHigh, pass: .white,
@@ -773,6 +800,9 @@ private enum CaptionVision {
       guard let y = row["y"] as? Double else { return false }
       return (retryLow...retryHigh).contains(y)
     })
+    // An extra probe never consumes the full survey or creates a blank
+    // turn. The regular scan remains due at its original deadline.
+    if probe != nil && needsRecovery { return ["skip": true] }
     if needsRecovery, ProcessInfo.processInfo.systemUptime - started < 0.32 {
       let retry = read(narrowFirst ? .normal : second)
       if lines.isEmpty || (narrowFirst && !retry.isEmpty) || hasChinese(retry) {
@@ -803,7 +833,7 @@ private enum CaptionVision {
       lines[index]["ink"] = FlutterStandardTypedData(bytes: strokes.columns)
       // Verify a new line on this same frame before speech. Never run a
       // third Vision request, wait for a future frame or queue a correction.
-      if chinese.count == 1, !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
+      if probe == nil, chinese.count == 1, !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
          ProcessInfo.processInfo.systemUptime - started < 0.22 {
         let radius = min(0.22, max(0.10, height * 0.86))
         let check: Pass = narrowFirst || first == .white ? .color : .white
@@ -851,6 +881,7 @@ private enum CaptionVision {
     let layered: Bool
     let sharpness: Double
     let colorClutter: Bool
+    let brightText: Bool
   }
 
   private static func whiteColumns(_ frame: CVPixelBuffer, y: CGFloat) -> Profile {
@@ -902,7 +933,8 @@ private enum CaptionVision {
     let sharpness = white < 96 || fraction > 0.65 ? 0.15 : (fraction < 0.3 ? 0.42 : 0.30)
     return Profile(columns: Data(columns), layered: CaptionWindow.layered(bright, visible),
                    sharpness: sharpness,
-                   colorClutter: colored >= 240 && highlights >= 100 && highlights < 1800)
+                   colorClutter: colored >= 240 && highlights >= 100 && highlights < 1800,
+                   brightText: highlights >= 160 && highlights < 1350 && fraction >= 0.22)
   }
 
   private static func hasChinese(_ rows: [[String: Any]]) -> Bool {
@@ -1146,6 +1178,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
         else { result(nil); return }
         let previous = args["previous"] as? String
         let learned = args["learned"] as? Bool ?? false
+        let probe = (args["probe"] as? FlutterStandardTypedData)?.data
         let focusWidth = (args["focusWidth"] as? NSNumber)?.doubleValue ?? 0
         PipPlugin.nextCaptionFrame(textureID) { frame in
           guard let frame, UIApplication.shared.applicationState == .active else {
@@ -1157,7 +1190,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
               CaptionVision.lines(frame, bottom: bottom, top: top,
                                   retryLow: retryLow, retryHigh: retryHigh,
                                   first: first, second: second, previous: previous,
-                                  learned: learned, focusWidth: focusWidth)
+                                  learned: learned, focusWidth: focusWidth, probe: probe)
             }
             DispatchQueue.main.async { result(lines) }
           }
