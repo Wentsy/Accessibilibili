@@ -663,6 +663,24 @@ private struct CaptionWindow {
   let right: Double
   let density: Double
 
+  // Count occupied scanlines in eight-column tiles, independent of the
+  // language. A second, much shorter typeface must flank both sides.
+  static func layered(_ bright: [UInt32], _ visible: [UInt32]) -> Bool {
+    guard bright.count == 56, visible.count == 56 else { return false }
+    let heights = bright.map { $0.nonzeroBitCount }
+    guard let peak = heights.max(), peak >= 12, peak <= 23 else { return false }
+    let tall = heights.indices.filter { heights[$0] * 3 >= peak * 2 }
+    guard tall.count >= 3, let left = tall.first, let right = tall.last,
+          left >= 2, right < 54, right - left < tall.count * 2 else { return false }
+    func small(_ i: Int) -> Bool {
+      let h = visible[i].nonzeroBitCount
+      return h >= 2 && h * 2 <= peak && heights[i] * 3 < peak
+    }
+    let before = max(0, left - 6)..<left
+    let after = (right + 1)..<min(56, right + 7)
+    return before.filter(small).count >= 2 && after.filter(small).count >= 2
+  }
+
   static func fit(_ ink: Data, generous: Bool) -> CaptionWindow? {
     guard ink.count == 448 else { return nil }
     var first = -1, last = -1, mass = 0, blocks = 0
@@ -715,15 +733,15 @@ private enum CaptionVision {
     let started = ProcessInfo.processInfo.systemUptime
     let baseline = (retryLow + retryHigh) / 2
     // Lazily sample once per frame. Reuse the profile for stroke comparison.
-    var profile: Data?
-    func ink() -> Data {
+    var profile: Profile?
+    func ink() -> Profile {
       if let existing = profile { return existing }
       let data = whiteColumns(frame, y: CGFloat(baseline))
       profile = data
       return data
     }
     func fit() -> CaptionWindow? {
-      return CaptionWindow.fit(ink(), generous: focusWidth > 0.5)
+      return CaptionWindow.fit(ink().columns, generous: focusWidth > 0.5)
     }
     func read(_ pass: Pass) -> [[String: Any]] {
       let narrow = pass != .normal
@@ -734,22 +752,27 @@ private enum CaptionVision {
     // Schedule recovery from the last *selected* subtitle, before unrelated
     // desktop text or an expensive survey can consume the retry budget.
     let focused = (0.30...0.70).contains(focusWidth)
-    let measured = focused ? fit() : nil
-    var lines = focused
+    // Reuse the existing first pass, preserving full-width relocation
+    // surveys and a normal fallback if the brighter layer is unreadable.
+    let layered = (focused || (learned && top < 1.29)) && ink().layered
+    let measured = focused || layered ? fit() : nil
+    let isolate = layered && measured != nil
+    let narrowFirst = focused || isolate
+    var lines = narrowFirst
       ? recognize(frame, bottom: retryLow, top: retryHigh, pass: .white,
-                  verify: true, window: measured, fallbackWidth: focusWidth, counts: counts)
+                  verify: true, window: measured, isolate: isolate, fallbackWidth: focusWidth, counts: counts)
       : read(first)
     // During a survey, desktop labels outside the learned subtitle row
     // must not consume the one available narrow retry.
-    let checkBand = !focused && learned && first == .normal
+    let checkBand = !narrowFirst && learned && first == .normal
     let needsRecovery = !hasChinese(lines.filter { row in
       guard checkBand else { return true }
       guard let y = row["y"] as? Double else { return false }
       return (retryLow...retryHigh).contains(y)
     })
     if needsRecovery, ProcessInfo.processInfo.systemUptime - started < 0.32 {
-      let retry = read(focused ? .normal : second)
-      if lines.isEmpty || (focused && !retry.isEmpty) || hasChinese(retry) {
+      let retry = read(narrowFirst ? .normal : second)
+      if lines.isEmpty || (narrowFirst && !retry.isEmpty) || hasChinese(retry) {
         // Retain a second speaker when the retry recovered only one row.
         let extra: [[String: Any]] = checkBand ? lines.filter { row in
           guard let y = row["y"] as? Double else { return false }
@@ -774,28 +797,31 @@ private enum CaptionVision {
        height >= 0.07, height <= 0.19 {
       let sampleY = learned && abs(y - baseline) < 0.04 ? baseline : y
       let strokes = sampleY == baseline ? ink() : whiteColumns(frame, y: CGFloat(sampleY))
-      lines[index]["ink"] = FlutterStandardTypedData(bytes: strokes)
+      lines[index]["ink"] = FlutterStandardTypedData(bytes: strokes.columns)
       // Verify a new line on this same frame before speech. Never run a
       // third Vision request, wait for a future frame or queue a correction.
       if chinese.count == 1, !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
          ProcessInfo.processInfo.systemUptime - started < 0.22 {
         let radius = min(0.22, max(0.10, height * 0.86))
-        let check: Pass = focused || first == .white ? .color : .white
+        let check: Pass = narrowFirst || first == .white ? .color : .white
         // Never crop out a name or digits already seen in the survey.
         var verification: CaptionWindow?
-        if check == .white, let candidate = CaptionWindow.fit(strokes, generous: false),
+        if check == .white, let candidate = CaptionWindow.fit(strokes.columns, generous: false),
            let left = lines[index]["left"] as? Double, left > candidate.left,
            let right = lines[index]["right"] as? Double, right < candidate.right {
           verification = candidate
         }
         let alternatives = recognize(frame, bottom: max(0, y - radius),
                                      top: min(1.3, y + radius), pass: check, verify: true,
-                                     window: verification, counts: counts)
+                                     window: verification, isolate: check == .white && strokes.layered, counts: counts)
         let matches = alternatives.filter { row in
           guard let otherY = row["y"] as? Double else { return false }
           return abs(otherY - y) < height * 0.45 && hasChinese([row])
         }
         if matches.count == 1, let alternate = matches.first {
+          if alternate["isolated"] as? Bool == true {
+            lines[index]["alternateIsolated"] = true
+          }
           lines[index]["alternate"] = alternate["text"]
           lines[index]["alternateConfidence"] = alternate["confidence"]
         }
@@ -807,7 +833,12 @@ private enum CaptionVision {
   }
 
   // A one-dimensional brightness profile, not a retained video frame.
-  private static func whiteColumns(_ frame: CVPixelBuffer, y: CGFloat) -> Data {
+  private struct Profile {
+    let columns: Data
+    let layered: Bool
+  }
+
+  private static func whiteColumns(_ frame: CVPixelBuffer, y: CGFloat) -> Profile {
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     let center = (y * 20).rounded() / 20
@@ -826,15 +857,22 @@ private enum CaptionVision {
                      format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
     }
     var columns = [UInt8](repeating: 0, count: 448)
+    var bright = [UInt32](repeating: 0, count: 56)
+    var visible = bright
     for row in 0..<24 {
+      let bit = UInt32(1) << row
       for x in 32..<480 {
         let i = (row * 512 + x) * 4
-        if pixels[i] > 160 && pixels[i + 1] > 160 && pixels[i + 2] > 160 {
+        let value = min(pixels[i], pixels[i + 1], pixels[i + 2])
+        let tile = (x - 32) / 8
+        if value >= 96 { visible[tile] |= bit }
+        if value > 160 {
+          bright[tile] |= bit
           columns[x - 32] += 1
         }
       }
     }
-    return Data(columns)
+    return Profile(columns: Data(columns), layered: CaptionWindow.layered(bright, visible))
   }
 
   private static func hasChinese(_ rows: [[String: Any]]) -> Bool {
@@ -850,7 +888,7 @@ private enum CaptionVision {
 
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                                 pass: Pass, verify: Bool = false, window: CaptionWindow? = nil,
-                                fallbackWidth: Double = 0,
+                                isolate: Bool = false, fallbackWidth: Double = 0,
                                 counts: Counts? = nil) -> [[String: Any]] {
     let centered = window != nil || fallbackWidth > 0
     if centered { counts?.focused = true }
@@ -875,8 +913,11 @@ private enum CaptionVision {
       // Preserve white strokes while suppressing colored taskbar icons.
       // In linear RGB, map approximately sRGB 140...240 to black...white.
       let density = window?.density ?? 0.25
-      let gain: CGFloat = density > 0.38 ? 1.85 : 1.65
-      let bias: CGFloat = density < 0.16 ? -0.32 : (density > 0.38 ? -0.65 : -0.43)
+      // Lift the black point only for overlapping text. Keep the
+      // original color pass independent as a second reading.
+      let gain: CGFloat = isolate ? 2.05 : (density > 0.38 ? 1.85 : 1.65)
+      let base: CGFloat = density < 0.16 ? -0.32 : (density > 0.38 ? -0.65 : -0.43)
+      let bias: CGFloat = isolate ? -0.94 : base
       band = band.applyingFilter("CIMinimumComponent")
         .applyingFilter("CIColorMatrix", parameters: [
           "inputRVector": CIVector(x: gain, y: 0, z: 0, w: 0),
@@ -970,7 +1011,7 @@ private enum CaptionVision {
               abs(span.midX - center) < 0.065 else { return }
       }
       lines.append(["text": words.joined(separator: " "), "pass": pass.rawValue,
-                    "centered": centered,
+                    "centered": centered, "isolated": isolate,
                     "confidence": Double(confidence),
                     "left": Double(span.minX), "right": Double(span.maxX),
                     "y": Double(span.midY), "height": Double(span.height)])

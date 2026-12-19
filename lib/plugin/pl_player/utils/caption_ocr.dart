@@ -159,8 +159,13 @@ final class CaptionOcr {
       }
       var weak = 0;
       final lines = response['lines'] as List;
+      final separated = lines.any(
+        (r) =>
+            r is Map &&
+            (r['isolated'] == true || r['alternateIsolated'] == true),
+      );
       final native =
-          "seen=${response['seen']} low=${response['rejected']} crop=${response['center']} width=${response['width']}% auto=${response['adaptive']} error=${response['failed']}";
+          "seen=${response['seen']} low=${response['rejected']} crop=${response['center']} width=${response['width']}% auto=${response['adaptive']} layer=$separated error=${response['failed']}";
       final rows = <CaptionRow>[];
       final scores = <double, double>{};
       _previous = null;
@@ -176,7 +181,14 @@ final class CaptionOcr {
             'confidence': num score,
             'alternateConfidence': num otherScore,
           }) {
-            text = CaptionInk.choose(value, score, other, otherScore);
+            text = CaptionInk.choose(
+              value,
+              score,
+              other,
+              otherScore,
+              isolated: line['isolated'] == true,
+              alternateIsolated: line['alternateIsolated'] == true,
+            );
             if (text == other) confidence = otherScore.toDouble();
           }
           if (line case {'centered': true}) {

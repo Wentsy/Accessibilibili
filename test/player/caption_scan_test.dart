@@ -3,6 +3,58 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a stronger complete reply can replace an isolated glyph', () {
+    expect(CaptionInk.choose('米', .58, '來了！', .91), '來了！');
+    expect(CaptionInk.choose('好', .98, '好的！', .8), '好');
+    expect(CaptionInk.choose('對', .62, '下一個選項', .96), '對');
+  });
+  test('prefer isolated dialogue only with overlapping smaller type', () {
+    for (final pair in [
+      ('看啊，游戏一开始，', 'wk看啊，游戏一开始，'),
+      ('上来就打三头狼？', '「nsi上来就打三头狼？Wi-cky'),
+      ('去问号碰碰运气？', 'Choosea去问号碰碰运气？'),
+      ('請選下一站', 'Select請選下一站'),
+    ]) {
+      final (clear, full) = pair;
+      expect(CaptionInk.choose(clear, .8, full, .95, isolated: true), clear);
+      expect(
+        CaptionInk.choose(full, .95, clear, .8, alternateIsolated: true),
+        clear,
+      );
+      expect(CaptionInk.choose(clear, .8, full, .95), full);
+    }
+  });
+  test(
+    'do not remove speakers, abbreviations, numbers or internal English',
+    () {
+      for (final text in [
+        'Alex：開始測試',
+        'GPU開始測試',
+        'v2開始測試',
+        '開始測試 AI',
+        '開始測試',
+      ]) {
+        expect(
+          CaptionInk.choose(text, .95, '開始測試', .7, alternateIsolated: true),
+          text,
+        );
+      }
+      expect(
+        CaptionInk.choose(
+          '開始使用 Dart 測試',
+          .95,
+          '開始使用測試',
+          .7,
+          alternateIsolated: true,
+        ),
+        '開始使用 Dart 測試',
+      );
+      expect(
+        CaptionInk.choose('開始更新', .95, '開始測試', .7, alternateIsolated: true),
+        '開始更新',
+      );
+    },
+  );
   test('center recovery rotates with wide retries and stops on a hit', () {
     final scan = CaptionScan();
     expect(scan.focusWidth, 0);

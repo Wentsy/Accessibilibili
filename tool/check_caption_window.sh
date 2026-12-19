@@ -15,6 +15,16 @@ func sample(_ ranges: [Range<Int>], level: UInt8 = 6) -> Data {
   return ink
 }
 func check() {
+  var bright = [UInt32](repeating: 0, count: 56)
+  for i in 21..<34 { bright[i] = 0xffff }
+  var visible = bright
+  precondition(!CaptionWindow.layered(bright, visible))
+  for i in 16..<21 { visible[i] = 0x3f }
+  precondition(!CaptionWindow.layered(bright, visible))
+  for i in 34..<38 { visible[i] = 0x7f }
+  precondition(CaptionWindow.layered(bright, visible))
+  for i in 34..<38 { visible[i] = 0xffff }
+  precondition(!CaptionWindow.layered(bright, visible))
   let short = CaptionWindow.fit(sample([192..<256]), generous: false)!
   let long = CaptionWindow.fit(sample([96..<352]), generous: false)!
   let padded = CaptionWindow.fit(sample([192..<256]), generous: true)!

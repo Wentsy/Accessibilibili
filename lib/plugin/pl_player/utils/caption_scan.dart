@@ -131,9 +131,49 @@ final class CaptionScan {
 final class CaptionInk {
   // Only compare hypotheses for the same line. A confident fragment
   // must not erase the rest of a sentence, including Latin names.
-  static String choose(String first, num score, String other, num otherScore) {
+  static final _han = RegExp(r'\p{Script=Han}', unicode: true);
+  static final _shortReply = RegExp(
+    r'^[\p{Script=Han}]{2,3}[!！?？。]$',
+    unicode: true,
+  );
+  static final _latin = RegExp(r'[A-Za-z]');
+  static final _edge = RegExp(r'^[a-zA-Z\s“「.\-]+|[a-zA-Z\s”」.\-]+$');
+  static final _acronym = RegExp(r'[A-Z]{2,}');
+
+  // Do not let the unfiltered pass put a smaller background label back.
+  // Require agreement on all dialogue, including punctuation and numbers.
+  static bool _layerMatch(String clear, String full) {
+    if (_han.allMatches(clear).length < 3 ||
+        clear.length >= full.length ||
+        CaptionDecision.dialogue(full) != full)
+      return false;
+    final edge = _edge.allMatches(full).map((m) => m[0]!).join(' ');
+    return _latin.allMatches(edge).length >= 2 &&
+        !_acronym.hasMatch(edge) &&
+        full.replaceAll(_edge, '') == clear;
+  }
+
+  static String choose(
+    String first,
+    num score,
+    String other,
+    num otherScore, {
+    bool isolated = false,
+    bool alternateIsolated = false,
+  }) {
     final a = first.replaceAll(RegExp(r'\s+'), '');
     final b = other.replaceAll(RegExp(r'\s+'), '');
+    // A single unpunctuated glyph may be a partial read of a short reply.
+    // Only replace it with a stronger, complete same-frame observation.
+    if (a.length == 1 &&
+        _han.hasMatch(a) &&
+        _shortReply.hasMatch(b) &&
+        otherScore >= .75 &&
+        otherScore >= score + .05)
+      return other;
+    if (isolated && score >= .45 && _layerMatch(a, b)) return first;
+    if (alternateIsolated && otherScore >= .45 && _layerMatch(b, a))
+      return other;
     if (a == b || b.length < a.length * 0.8) return first;
     if (b.contains(a) && otherScore >= score && b.length > a.length)
       return other;
