@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 
+import 'caption_decision.dart';
 import 'caption_overlay.dart';
 import 'caption_scan.dart';
 import 'chinese_caption.dart';
@@ -26,6 +27,8 @@ final class CaptionOcr {
   }
 
   final _ink = CaptionInk();
+  final _decision = CaptionDecision();
+  Timer? _deadline;
   String? _previous;
   CaptionScan _scan = CaptionScan();
   bool _busy = false;
@@ -36,6 +39,9 @@ final class CaptionOcr {
 
   void silence() {
     _generation++;
+    _deadline?.cancel();
+    _deadline = null;
+    _decision.reset();
     _history.reset();
     _ink.reset();
     _previous = null;
@@ -80,10 +86,14 @@ final class CaptionOcr {
         return;
       }
       final rows = <CaptionRow>[];
+      final scores = <double, double>{};
       _previous = null;
       for (final line in lines) {
         if (line case {'text': String value, 'y': num y, 'height': num h}) {
           var text = value;
+          var confidence = 0.0;
+          if (line case {'confidence': num score})
+            confidence = score.toDouble();
           if (line case {'ink': Uint8List _}) _previous = value;
           if (line case {
             'alternate': String other,
@@ -91,7 +101,9 @@ final class CaptionOcr {
             'alternateConfidence': num otherScore,
           }) {
             text = CaptionInk.choose(value, score, other, otherScore);
+            if (text == other) confidence = otherScore.toDouble();
           }
+          scores[y.toDouble()] = confidence;
           rows.add((text: text, y: y.toDouble(), height: h.toDouble()));
         }
       }
@@ -114,9 +126,49 @@ final class CaptionOcr {
           }
         }
       }
-      final text = _history.update(
-        _ink.stabilize(selected, profile, left: left, right: right),
+      final stable = _ink.stabilize(
+        selected,
+        profile,
+        left: left,
+        right: right,
       );
+      String? ready;
+      if (selected.isEmpty) {
+        ready = _decision.blank();
+        if (ready == null) _history.update([]);
+      } else if (selected.length == 1) {
+        // Do not lock the first OCR guess while still collecting evidence.
+        final row = selected.single;
+        ready = _decision.observe(
+          row.text,
+          scores[row.y] ?? 0,
+          sameStrokes: _ink.sameStrokes,
+        );
+      } else {
+        final prior = _decision.flush();
+        if (prior != null) _deliver([prior]);
+        _decision.reset();
+        _deliver(stable);
+      }
+      if (!_decision.pending || ready != null) {
+        _deadline?.cancel();
+        _deadline = null;
+      }
+      if (ready != null) _deliver([ready]);
+      if (_decision.pending) {
+        _deadline ??= Timer(
+          const Duration(milliseconds: CaptionDecision.maxWaitMs),
+          () {
+            _deadline = null;
+            if (!current()) {
+              _decision.reset();
+              return;
+            }
+            final best = _decision.flush();
+            if (best != null) _deliver([best]);
+          },
+        );
+      }
       final now = _clock.elapsedMilliseconds;
       final mode = lines.isEmpty ? null : (lines.first as Map)['pass'];
       final pass = CaptionPass.values.firstWhere(
@@ -126,20 +178,25 @@ final class CaptionOcr {
       final interval = _scan.observe(
         selected,
         now,
-        changed: text != null,
+        changed: ready != null,
         pass: pass,
+        confirming: _decision.pending,
       );
       // Deduct processing time, but give slower devices a breather.
       _next = (started + interval).clamp(now + 65, now + 500);
-      if (text == null) return;
-      _speaking = true;
-      final follow = _scan.shouldAppend(now, text);
-      speak(text, follow || _history.continuation);
     } catch (_) {
       // Some decoder surfaces cannot be captured. Keep playback independent.
       _next = _clock.elapsedMilliseconds + 3000;
     } finally {
       _busy = false;
     }
+  }
+
+  void _deliver(List<String> lines) {
+    final text = _history.update(lines, confirmed: lines.length == 1);
+    if (text == null) return;
+    _speaking = true;
+    final follow = _scan.shouldAppend(_clock.elapsedMilliseconds, text);
+    speak(text, follow || _history.continuation);
   }
 }

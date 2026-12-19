@@ -778,7 +778,11 @@ private enum CaptionVision {
     // scans to the existing pixel budget and keep retries in a narrow band.
     let normalScale = min(1.5, 960 / bounds.width)
     let scale = pass != .normal ? min(2, 1728 / bounds.width) : normalScale
-    let cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    var cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    // Sharpen only the enlarged verification strip, leaving normal OCR intact.
+    if verify && scale > 1.15 {
+      cropped = cropped.applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": 0.35])
+    }
     guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
     else { return [] }
 

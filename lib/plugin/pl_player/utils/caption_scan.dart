@@ -61,8 +61,6 @@ final class CaptionScan {
     };
   }
 
-  int _activeUntil = 0;
-  int _unchanged = 0;
   int _misses = 0;
   int _lastSurvey = 0;
   int _lastSpeech = -2000;
@@ -80,10 +78,9 @@ final class CaptionScan {
     int now, {
     required bool changed,
     CaptionPass pass = CaptionPass.normal,
+    bool confirming = false,
   }) {
     _learn(rows, now, pass, changed);
-    if (changed) _activeUntil = now + 1800;
-    _unchanged = changed || rows.isEmpty ? 0 : _unchanged + 1;
     if (rows.isEmpty) {
       _misses++;
       bottom = 0;
@@ -107,9 +104,8 @@ final class CaptionScan {
         if (top < 1) top = 1;
       }
     }
-    // Back off once a caption settles. A new line restores fast sampling.
-    if (_unchanged >= 3) return 500;
-    return now < _activeUntil ? 275 : 500;
+    // Only take a rapid follow-up while deciding what to speak.
+    return confirming ? 140 : 500;
   }
 }
 
@@ -128,11 +124,13 @@ final class CaptionInk {
     return other;
   }
 
+  bool sameStrokes = false;
   List<int>? _reference;
   CaptionRow? _row;
   int _start = 0, _end = 448;
 
   void reset() {
+    sameStrokes = false;
     _reference = null;
     _row = null;
   }
@@ -147,6 +145,7 @@ final class CaptionInk {
       reset();
       return rows.map((row) => row.text).toList();
     }
+    sameStrokes = false;
     final row = rows.single;
     final before = _row;
     // Ignore unrelated changes outside the union of the two text boxes.
@@ -160,6 +159,7 @@ final class CaptionInk {
           start < _start ? start : _start,
           end > _end ? end : _end,
         )) {
+      sameStrokes = true;
       return [before.text];
     }
     _start = start;

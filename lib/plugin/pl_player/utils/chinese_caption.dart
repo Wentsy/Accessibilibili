@@ -70,9 +70,9 @@ final class CaptionHistory {
     continuation = false;
   }
 
-  String? update(List<String> lines) {
+  String? update(List<String> lines, {bool confirmed = false}) {
     continuation = false;
-    if (ocr) return _updateOcr(lines);
+    if (ocr) return _updateOcr(lines, confirmed);
     final text = ChineseCaption.extract(lines.join('\n'));
     if (text.isEmpty) {
       if (++_blanks >= 2) reset();
@@ -119,7 +119,7 @@ final class CaptionHistory {
     return text.substring(symbols[overlap].start);
   }
 
-  String? _updateOcr(List<String> lines) {
+  String? _updateOcr(List<String> lines, bool confirmed) {
     final pending = _pending;
     _pending = null;
     final rows = <String, String>{};
@@ -138,7 +138,7 @@ final class CaptionHistory {
     for (final MapEntry(:key, value: text) in input.entries) {
       // Match one observation per row even if the other speaker changes.
       var reading = _readings.remove(key);
-      if (reading == null && _blanks == 0) {
+      if (!confirmed && reading == null && _blanks == 0) {
         for (final old in _readings.keys.toList()) {
           if (input.containsKey(old)) continue;
           if (!key.startsWith(old) &&
@@ -187,7 +187,8 @@ final class CaptionHistory {
       return null;
     }
     final single = before.length == 1 && rows.length == 1;
-    if (single &&
+    if (!confirmed &&
+        single &&
         gap == 0 &&
         !key.startsWith(previous) &&
         (previous.startsWith(key) || previous.endsWith(key)) &&

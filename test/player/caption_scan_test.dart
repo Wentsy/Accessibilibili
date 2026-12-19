@@ -47,15 +47,16 @@ void main() {
     expect(ink.stabilize([row('第二句')], dark), ['第二句']);
   });
 
-  test('slow down stable subtitles and speed up again on dialogue', () {
+  test('accelerate only during confirmation, never after speaking', () {
     final scan = CaptionScan();
     const rows = [(text: '沒問題', y: 0.16, height: 0.12)];
-    expect(scan.observe(rows, 0, changed: true), 275);
+    expect(scan.observe(rows, 0, changed: true), 500);
+    expect(scan.observe(rows, 140, changed: false, confirming: true), 140);
     for (final t in [275, 550]) {
-      expect(scan.observe(rows, t, changed: false), 275);
+      expect(scan.observe(rows, t, changed: false), 500);
     }
     expect(scan.observe(rows, 825, changed: false), 500);
-    expect(scan.observe(rows, 1325, changed: true), 275);
+    expect(scan.observe(rows, 1325, changed: true), 500);
   });
 
   test('rotate retry styles on misses and reset on new playback', () {
@@ -141,9 +142,9 @@ void main() {
   test('follow rows, reopen on misses, periodically survey and slow down', () {
     final scan = CaptionScan();
     const rows = [(text: '好的', y: 0.44, height: 0.12)];
-    expect(scan.observe(rows, 100, changed: true), 275);
+    expect(scan.observe(rows, 100, changed: true), 500);
     expect(scan.top < 1 && scan.bottom > 0, true);
-    expect(scan.observe([], 400, changed: false), 275);
+    expect(scan.observe([], 400, changed: false), 500);
     expect(scan.bottom, 0);
     expect(scan.top, 1);
     scan.observe([], 700, changed: false);
