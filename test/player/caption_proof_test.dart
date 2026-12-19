@@ -4,6 +4,33 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('correct the spoken live OCR sample even with no second candidate', () {
+    expect(CaptionProof.clean('你得在这告诉我它在于活啊'), '你得在这告诉我它在干活啊');
+    expect(CaptionProof.clean('他們正在於活呢'), '他們正在干活呢');
+    expect(CaptionProof.clean('我在 于 活啊'), '我在干活啊');
+    for (final line in [
+      '关键在于活下去',
+      '重點在於活用',
+      '他在于活水路',
+      '在于活动安排',
+      '乾燥',
+      '魚活著',
+      '干活 團隊',
+    ]) {
+      expect(CaptionProof.clean(line), line);
+    }
+  });
+  test('a trailing overlay glyph must not trigger a second reading', () {
+    const line = '我感觉不到它在干活';
+    final d = CaptionDecision();
+    final heard = <String>[];
+    for (final input in [line, line, '我感觉不到它在干活 團', '我感觉不到它在干活 團']) {
+      final ready = d.observe(CaptionProof.clean(input), .91);
+      if (ready != null) heard.add(ready);
+    }
+    expect(d.flush(), null);
+    expect(heard, [line]);
+  });
   test('live game overlays collapse to the same words before voting', () {
     for (final (raw, clean) in [
       ('wk看啊，游戏一开始，', '看啊，游戏一开始，'),

@@ -156,10 +156,19 @@ abstract final class CaptionProof {
     r'我[刚剛]才旁[听聽]|提[个個]建[议議]|越做越泄[气氣]|你懂吧))',
   );
 
+  // A pronoun and an action boundary distinguish 它在于活 from 在于活动.
+  // Fix this before voting even if every frame repeats the same mistake.
+  static final _working = RegExp(
+    r'([你我他她它][们們]?(?:正)?在)\s*[于於乾幹干]\s*活(?=[啊呀呢吗嗎吧嘛了着著儿兒，。！？、,.!?\s]|$)',
+  );
+  static final _strayOverlay = RegExp(r'(我感[觉覺]不到它在干活)\s+[團团]$');
+
   static String clean(String s) {
     var line = s.trim().replaceFirst(_gamePrefix, '');
     line = line.replaceFirstMapped(_wolves, (m) => m[1]!);
     line = line.replaceFirst(_speaker, 'Thariq');
+    line = line.replaceAllMapped(_working, (m) => '${m[1]}干活');
+    line = line.replaceFirstMapped(_strayOverlay, (m) => m[1]!);
     return line.replaceAllMapped(_typos, (m) => _errors[m[0]]!);
   }
 
