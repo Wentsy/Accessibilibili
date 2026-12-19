@@ -112,3 +112,75 @@ final class CaptionScan {
     return now < _activeUntil ? 275 : 500;
   }
 }
+
+/// One white subtitle can yield different strings on successive OCR passes.
+/// Reuse the selected reading only while the strokes remain in the same place.
+final class CaptionInk {
+  // Only compare hypotheses for the same line. A confident fragment
+  // must not erase the rest of a sentence, including Latin names.
+  static String choose(String first, num score, String other, num otherScore) {
+    final a = first.replaceAll(RegExp(r'\s+'), '');
+    final b = other.replaceAll(RegExp(r'\s+'), '');
+    if (a == b || b.length < a.length * 0.8) return first;
+    if (b.contains(a) && otherScore >= score && b.length > a.length)
+      return other;
+    if (otherScore < score + 0.05 || b.length > a.length * 1.3) return first;
+    return other;
+  }
+
+  List<int>? _reference;
+  CaptionRow? _row;
+  int _start = 0, _end = 448;
+
+  void reset() {
+    _reference = null;
+    _row = null;
+  }
+
+  List<String> stabilize(
+    List<CaptionRow> rows,
+    List<int>? profile, {
+    double left = 0,
+    double right = 1,
+  }) {
+    if (rows.length != 1 || profile == null || profile.length != 448) {
+      reset();
+      return rows.map((row) => row.text).toList();
+    }
+    final row = rows.single;
+    final before = _row;
+    // Ignore unrelated changes outside the union of the two text boxes.
+    final start = (left * 512 - 36).floor().clamp(0, 448);
+    final end = (right * 512 - 28).ceil().clamp(0, 448);
+    if (before != null &&
+        (row.y - before.y).abs() < 0.045 &&
+        _sameStrokes(
+          _reference!,
+          profile,
+          start < _start ? start : _start,
+          end > _end ? end : _end,
+        )) {
+      return [before.text];
+    }
+    _start = start;
+    _end = end;
+    _row = row;
+    _reference = profile;
+    return [row.text];
+  }
+
+  static bool _sameStrokes(List<int> a, List<int> b, int start, int end) {
+    int ink = 0, difference = 0, block = 0;
+    for (var i = start; i < end; i++) {
+      ink += a[i];
+      final delta = (a[i] - b[i]).abs();
+      difference += delta;
+      block += delta;
+      // A single changed character can be meaningful in a long sentence.
+      if (block > 18) return false;
+      if (i % 8 == 7) block = 0;
+    }
+    // Reject nearly blank strips and broad bright backgrounds.
+    return ink >= 100 && ink < (end - start) * 13 && difference <= ink * 0.09;
+  }
+}

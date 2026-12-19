@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
@@ -24,6 +25,8 @@ final class CaptionOcr {
     enabled = true;
   }
 
+  final _ink = CaptionInk();
+  String? _previous;
   CaptionScan _scan = CaptionScan();
   bool _busy = false;
   int _generation = 0;
@@ -34,6 +37,8 @@ final class CaptionOcr {
   void silence() {
     _generation++;
     _history.reset();
+    _ink.reset();
+    _previous = null;
     _scan = CaptionScan();
     _next = 0;
     if (_speaking) stop();
@@ -63,6 +68,7 @@ final class CaptionOcr {
       // Only metadata and strings cross the platform channel.
       final lines = await _channel.invokeListMethod<Object?>('recognize', {
         'id': textureId,
+        'previous': _previous,
         'bottom': _scan.bottom,
         'top': _scan.top,
         ..._scan.retryBand(started),
@@ -73,13 +79,44 @@ final class CaptionOcr {
           _clock.elapsedMilliseconds - started > 1500) {
         return;
       }
-      final rows = <CaptionRow>[
-        for (final line in lines)
-          if (line case {'text': String value, 'y': num y, 'height': num h})
-            (text: value, y: y.toDouble(), height: h.toDouble()),
-      ];
+      final rows = <CaptionRow>[];
+      _previous = null;
+      for (final line in lines) {
+        if (line case {'text': String value, 'y': num y, 'height': num h}) {
+          var text = value;
+          if (line case {'ink': Uint8List _}) _previous = value;
+          if (line case {
+            'alternate': String other,
+            'confidence': num score,
+            'alternateConfidence': num otherScore,
+          }) {
+            text = CaptionInk.choose(value, score, other, otherScore);
+          }
+          rows.add((text: text, y: y.toDouble(), height: h.toDouble()));
+        }
+      }
       final selected = _overlay.select(rows);
-      final text = _history.update(selected.map((row) => row.text).toList());
+      Uint8List? profile;
+      double left = 0, right = 1;
+      if (selected.length == 1) {
+        for (final line in lines) {
+          if (line
+              case {
+                'ink': Uint8List data,
+                'y': num y,
+                'left': num l,
+                'right': num r,
+              }
+              when y == selected.single.y) {
+            profile = data;
+            left = l.toDouble();
+            right = r.toDouble();
+          }
+        }
+      }
+      final text = _history.update(
+        _ink.stabilize(selected, profile, left: left, right: right),
+      );
       final now = _clock.elapsedMilliseconds;
       final mode = lines.isEmpty ? null : (lines.first as Map)['pass'];
       final pass = CaptionPass.values.firstWhere(

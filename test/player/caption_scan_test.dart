@@ -3,6 +3,50 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('choose one reading before speech, rejecting clipped alternatives', () {
+    expect(CaptionInk.choose('同行的作口', 0.65, '同行的作品', 0.92), '同行的作品');
+    expect(CaptionInk.choose('同行的作品', 0.95, '同行的作口', 0.65), '同行的作品');
+    expect(CaptionInk.choose('我得找高人指點兩下', 0.72, '指點兩下', 0.98), '我得找高人指點兩下');
+    expect(CaptionInk.choose('他在玩', 0.78, '他在玩 GTA 6', 0.92), '他在玩 GTA 6');
+  });
+
+  test(
+    'unchanged white strokes survive different readings and icon motion',
+    () {
+      final ink = CaptionInk();
+      final pixels = List.generate(448, (i) => i >= 160 && i < 280 ? 6 : 0);
+      List<String> feed(String text, List<int> data) => ink.stabilize(
+        [(text: text, y: 0.15, height: 0.12)],
+        data,
+        left: 0.35,
+        right: 0.61,
+      );
+      expect(feed('同行的作品', pixels), ['同行的作品']);
+      final noise = [...pixels]
+        ..[10] = 23
+        ..[201] = 5;
+      expect(feed('同行的作口', noise), ['同行的作品']);
+      expect(feed('同行的作', pixels), ['同行的作品']);
+      ink.reset();
+      expect(feed('下一句', pixels), ['下一句']);
+    },
+  );
+
+  test('a local edit, a blank or multiple rows bypass visual suppression', () {
+    final ink = CaptionInk();
+    final a = List.filled(448, 5);
+    final b = [...a]..fillRange(160, 168, 9);
+    CaptionRow row(String s) => (text: s, y: 0.16, height: 0.12);
+    expect(ink.stabilize([row('第3次')], a), ['第3次']);
+    expect(ink.stabilize([row('第4次')], b), ['第4次']);
+    ink.stabilize([], null);
+    expect(ink.stabilize([row('換句')], b), ['換句']);
+    expect(ink.stabilize([row('上行'), row('下行')], b), ['上行', '下行']);
+    final dark = List.filled(448, 0);
+    ink.stabilize([row('第一句')], dark);
+    expect(ink.stabilize([row('第二句')], dark), ['第二句']);
+  });
+
   test('slow down stable subtitles and speed up again on dialogue', () {
     final scan = CaptionScan();
     const rows = [(text: '沒問題', y: 0.16, height: 0.12)];
