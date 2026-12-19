@@ -10,6 +10,7 @@ import 'caption_context.dart';
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
 import 'caption_preview.dart';
+import 'caption_proof.dart';
 import 'caption_scan.dart';
 import 'chinese_caption.dart';
 
@@ -28,6 +29,7 @@ final class CaptionOcr {
 
   void start(String? uploader) {
     _disabled = false;
+    _usedPreview = false;
     _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
     _marks = CaptionMarks();
@@ -58,9 +60,8 @@ final class CaptionOcr {
   bool _preview = false;
   bool _disabled = false;
   int _prepareAt = 0;
-  int _recentPreview = -1;
-  bool get previewActive =>
-      enabled && _preview && _recentPreview >= _media.position;
+  bool _usedPreview = false;
+  bool get previewActive => enabled && _preview && _usedPreview;
 
   void onBuffering() {
     if (_preview) _disabled = true;
@@ -69,7 +70,7 @@ final class CaptionOcr {
   void _endPreview() {
     if (!_preview) return;
     _preview = false;
-    _recentPreview = -1;
+    _usedPreview = false;
     unawaited(_channel.invokeMethod<void>('stopPreview').catchError((_) {}));
   }
 
@@ -214,7 +215,7 @@ final class CaptionOcr {
         _endPreview();
       }
       final ahead = response['frameMs'] as int?;
-      if (ahead != null && _preview) _recentPreview = position + 1200;
+      if (ahead != null && _preview) _usedPreview = true;
       if (response['skip'] == true) return;
       if (!_media.sample(ahead ?? position)) {
         _next = _clock.elapsedMilliseconds + 80;
@@ -224,6 +225,7 @@ final class CaptionOcr {
       final lines = response['lines'] as List;
       final rows = <CaptionRow>[];
       final scores = <double, double>{};
+      final disputed = <double>{};
       final agreed = <(double, String)>{};
       _previous = null;
       for (final line in lines) {
@@ -239,8 +241,9 @@ final class CaptionOcr {
             'alternateConfidence': num otherScore,
           }) {
             if (CaptionInk.agreed(value, score, other, otherScore)) {
-              agreed.add((y.toDouble(), value));
+              agreed.add((y.toDouble(), CaptionProof.clean(value)));
             }
+            if (CaptionProof.variant(value, other)) disputed.add(y.toDouble());
             text = CaptionInk.choose(
               value,
               score,
@@ -254,8 +257,12 @@ final class CaptionOcr {
               isolated: line['isolated'] == true,
               alternateIsolated: line['alternateIsolated'] == true,
             );
+            if (line['isolated'] != true && line['alternateIsolated'] != true) {
+              text = CaptionProof.choose(value, score, other, otherScore, text);
+            }
             if (text == other) confidence = otherScore.toDouble();
           }
+          text = CaptionProof.clean(text);
           if (line case {'centered': true}) {
             if (confidence < .45) {
               weak++;
@@ -341,6 +348,7 @@ final class CaptionOcr {
           scores[row.y] ?? 0,
           sameStrokes: _ink.sameStrokes,
           rowY: row.y,
+          contested: disputed.contains(row.y),
         );
         if (instant &&
             !_media.active &&
@@ -360,9 +368,8 @@ final class CaptionOcr {
         final block = _block.observe(selected, scores);
         if (block != null) _deliver(block);
       }
-      final confirm = _decision.needsTieBreak || _block.needsTieBreak;
       final pending = _decision.pending || _block.pending;
-      if (!pending || ready != null || confirm) {
+      if (!pending || ready != null) {
         _deadline?.cancel();
         _deadline = null;
       }
@@ -406,7 +413,16 @@ final class CaptionOcr {
       // Start-to-start cadence. The busy flag prevents overlapping captures.
       // Ease into preview without jumping over a short opening line.
       final ramp = ahead != null && ahead - position < 420 && elapsed < 300;
-      _surveyDue = started + (ramp ? interval.clamp(300, 330) : interval);
+      // Use spare time for the second vote without adding a Vision pass.
+      // Keep the burst limiter, and never restart the deadline on a tie.
+      final fast = pending && interval < 500 && now - started < 150;
+      _surveyDue =
+          started +
+          (fast
+              ? 215
+              : ramp
+              ? interval.clamp(300, 330)
+              : interval);
       _next = _surveyDue;
       if (probe != null) {
         // Preserve a full survey after a speculative hit as well.
@@ -455,7 +471,7 @@ final class CaptionOcr {
   Future<void> _submit(String text, bool append) async {
     final id = ++_speechId;
     _recovery.defer(null);
-    final status = await speak(text, append);
+    final status = await speak(CaptionProof.pronunciation(text), append);
     if (id != _speechId) return;
     if (status == 'focus') _recovery.defer(text);
   }

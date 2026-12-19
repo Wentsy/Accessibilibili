@@ -1,5 +1,6 @@
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
+import 'caption_proof.dart';
 import 'chinese_caption.dart';
 
 /// A short speech history across OCR layout changes. Compare whole lines,
@@ -63,7 +64,11 @@ final class CaptionEcho {
                         !continuation &&
                         now - e.time <= 2100 &&
                         !body.startsWith(e.body) &&
-                        CaptionHistory.ocrVariant(e.body, body)) ||
+                        (CaptionHistory.ocrVariant(e.body, body) ||
+                            (body.length < 6 &&
+                                now - e.time <= 1100 &&
+                                CaptionProof.advantage(e.body, body).abs() >=
+                                    2))) ||
                     (e.time > _turnStart &&
                         body.length >= 6 &&
                         !continuation &&

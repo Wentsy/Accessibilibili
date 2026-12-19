@@ -1,0 +1,207 @@
+import 'caption_pairs.dart';
+
+/// Rank actual OCR hypotheses. Never construct a phrase by mixing candidates.
+abstract final class CaptionProof {
+  // Search sorted, packed pairs in place, avoiding a dictionary allocation
+  // on the UI isolate when the first disagreement arrives.
+  static int _weight(int target) {
+    for (var i = captionPairs.length - 1; i >= 0; i--) {
+      final pairs = captionPairs[i];
+      var low = 0, high = pairs.length ~/ 2;
+      while (low < high) {
+        final mid = (low + high) ~/ 2;
+        final key = _key(pairs, mid * 2);
+        if (key == target) return i + 1;
+        if (key < target) {
+          low = mid + 1;
+        } else {
+          high = mid;
+        }
+      }
+    }
+    return 0;
+  }
+
+  static int _key(String s, int i) =>
+      (s.codeUnitAt(i) << 16) | s.codeUnitAt(i + 1);
+
+  static const _domain = {
+    '字幕',
+    '辨識',
+    '识别',
+    '識別',
+    '朗讀',
+    '朗读',
+    '直播',
+    '功能',
+    '用戶',
+    '用户',
+    '這裡',
+    '這裏',
+    '这里',
+    '影片',
+    '視頻',
+    '视频',
+    '畫面',
+    '画面',
+    '大亂鬥',
+    '大乱斗',
+    '智能體大軍',
+    '智能体大军',
+    '軟體',
+    '软件',
+    '語音',
+    '语音',
+    '重複',
+    '重复',
+  };
+
+  static int _context(String text, int i) {
+    var score = 0;
+    for (var start = i - 1; start <= i; start++) {
+      if (start < 0 || start + 1 >= text.length) continue;
+      score += _weight(_key(text, start));
+    }
+    for (final phrase in _domain) {
+      for (var start = i - phrase.length + 1; start <= i; start++) {
+        if (start >= 0 && text.startsWith(phrase, start)) return score + 4;
+      }
+    }
+    return score;
+  }
+
+  // Positive means b has stronger support. Compare neighbors in the original
+  // string so punctuation and speaker boundaries cannot create new words.
+  static int advantage(String a, String b) {
+    if (a.length < 2 || a.length != b.length || a.length > 120 || a == b)
+      return 0;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      if (a.substring(i + 1) != b.substring(i + 1) ||
+          !captionConfusions.any((g) => g.contains(a[i]) && g.contains(b[i])))
+        return 0;
+      final first = _context(a, i), second = _context(b, i);
+      // If both are known words, let Vision or the next frame decide.
+      if (first > 0 && second > 0) return 0;
+      return second - first;
+    }
+    return 0;
+  }
+
+  static bool variant(String a, String b) => advantage(a, b).abs() >= 2;
+
+  static String choose(
+    String first,
+    num score,
+    String other,
+    num otherScore,
+    String fallback,
+  ) {
+    if (score < .55 || otherScore < .55 || (score - otherScore).abs() > .14)
+      return fallback;
+    final diff = advantage(first, other);
+    if (diff.abs() >= 2 || (diff != 0 && (score - otherScore).abs() <= .05)) {
+      return diff > 0 ? other : first;
+    }
+    return fallback;
+  }
+
+  // Only unambiguous whole-phrase errors are repaired without a competing
+  // observation. Keep this deliberately much narrower than the pair model.
+  static const _errors = {
+    '北亰': '北京',
+    '用尸名': '用户名',
+    '用尸端': '用户端',
+    '用尸很蠢': '用户很蠢',
+    '語音工能': '語音功能',
+    '语音工能': '语音功能',
+    '字暮朗讀': '字幕朗讀',
+    '字暮朗读': '字幕朗读',
+    '視訊畫靣': '視訊畫面',
+    '视频画靣': '视频画面',
+    '大乱活': '大乱斗',
+    '智能體大窖': '智能體大軍',
+    '智能体大窖': '智能体大军',
+    '辨識準確卒': '辨識準確率',
+    '识别准确卒': '识别准确率',
+    '互聯綱': '互聯網',
+    '互联冈': '互联网',
+    '螢慕': '螢幕',
+    '屏慕': '屏幕',
+    '屏暮': '屏幕',
+    '伺服噐': '伺服器',
+    '服务噐': '服务器',
+  };
+  static final _typos = RegExp(_errors.keys.join('|'));
+  static String clean(String s) =>
+      s.replaceAllMapped(_typos, (m) => _errors[m[0]]!);
+
+  // zh-CN pronunciation hints only for synthesis. Never put phonetic spellings
+  // into the vote, echo history, visible subtitles or CC output.
+  static const _readings = {
+    '重新': '崇新',
+    '重複': '崇复',
+    '重复': '崇复',
+    '重試': '崇试',
+    '重试': '崇试',
+    '重播': '崇播',
+    '重啟': '崇启',
+    '重启': '崇启',
+    '銀行': '银航',
+    '银行': '银航',
+    '行業': '航业',
+    '行业': '航业',
+    '音樂': '音月',
+    '音乐': '音月',
+    '樂器': '月器',
+    '乐器': '月器',
+    '角色': '决色',
+    '主角': '主决',
+    '配角': '配决',
+    '長大成人': '掌大成人',
+    '长大成人': '掌大成人',
+    '還款': '环款',
+    '还款': '环款',
+    '歸還': '归环',
+    '归还': '归环',
+  };
+  static final _sounds = RegExp(_readings.keys.join('|'));
+  static String pronunciation(String text) =>
+      text.replaceAllMapped(_sounds, (m) {
+        final word = m[0]!;
+        final before = m.start == 0 ? '' : text[m.start - 1];
+        final after = m.end == text.length ? '' : text[m.end];
+        if ((word.startsWith('重') &&
+                const {
+                  '尊',
+                  '著',
+                  '注',
+                  '看',
+                  '嚴',
+                  '严',
+                  '慎',
+                  '體',
+                  '体',
+                  '鄭',
+                  '郑',
+                  '加',
+                }.contains(before)) ||
+            (word.endsWith('角') && const {'度', '落', '形'}.contains(after)) ||
+            (word == '角色' && before == '三') ||
+            ((word == '行業' || word == '行业') &&
+                const {
+                  '執',
+                  '执',
+                  '進',
+                  '进',
+                  '運',
+                  '运',
+                  '發',
+                  '发',
+                  '銀',
+                  '银',
+                }.contains(before)))
+          return word;
+        return _readings[word]!;
+      });
+}

@@ -1,3 +1,5 @@
+import 'caption_proof.dart';
+
 /// Select one OCR reading before sending it to the speech history.
 /// No image data is held. A caller-owned deadline bounds the initial wait.
 final class CaptionDecision {
@@ -274,6 +276,7 @@ final class CaptionDecision {
     double confidence, {
     bool sameStrokes = false,
     double? rowY,
+    bool contested = false,
   }) {
     final moved = rowY != null && _rowY != null && (rowY - _rowY!).abs() > .06;
     final same = !moved && sameReading(text, sameStrokes: sameStrokes);
@@ -337,6 +340,7 @@ final class CaptionDecision {
         (!differentSpeaker || visualMatch || same) &&
         (same ||
             visualMatch ||
+            (key.length < 4 && CaptionProof.variant(anchor, key)) ||
             (_spoken != null && _known(anchor, key)) ||
             _related(anchor, key, sameStrokes) ||
             (_spoken == null &&
@@ -378,7 +382,9 @@ final class CaptionDecision {
         key.length <= 3 &&
         _question.hasMatch(text) &&
         _han.hasMatch(key);
-    if ((key.length < 4 && !possibleTail) || vote != null || _samples >= 3)
+    if ((key.length < 4 && !possibleTail && !contested && _samples == 1) ||
+        vote != null ||
+        _samples >= 3)
       return flush();
     return null;
   }
@@ -400,6 +406,15 @@ final class CaptionDecision {
       }
       if (_fragment(best.key, v.key) && best.value.score >= v.value.score - 0.1)
         continue;
+      if (v.value.count == best.value.count &&
+          (v.value.score - best.value.score).abs() <= .14) {
+        final diff = CaptionProof.advantage(best.value.text, v.value.text);
+        if (diff.abs() >= 2 ||
+            (diff != 0 && (v.value.score - best.value.score).abs() <= .05)) {
+          if (diff > 0) best = v;
+          continue;
+        }
+      }
       if (v.value.count > best.value.count ||
           (v.value.count == best.value.count &&
               v.value.score >= best.value.score)) {

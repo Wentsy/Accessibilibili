@@ -1071,10 +1071,12 @@ class VideoDetailController extends GetxController
   bool _captionInfoReady = false;
   bool _queriedVisualAppTracks = false;
   String? _ccSpeechSource;
-  String? get ccSpeechSource =>
-      _ccSpeechSource == '畫面辨識 OCR' && plPlayerController.captionPreviewActive
-          ? '畫面辨識 OCR，提前校對中'
-          : _ccSpeechSource;
+  String? get ccSpeechSource {
+    if (_ccSpeechSource != '畫面辨識 OCR') return _ccSpeechSource;
+    return plPlayerController.captionPreviewActive
+        ? '畫面辨識 OCR，提前校對中'
+        : '畫面辨識 OCR，即時校對中';
+  }
   int _ccSpeechRequest = 0;
   bool _ccSpeechPageActive = true;
 
