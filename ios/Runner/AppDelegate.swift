@@ -702,30 +702,6 @@ private struct CaptionWindow {
     return active >= 3 && changed >= 2 && ink >= 96 && ink < 4200 && delta >= 65
   }
 
-  // Ignore compact HUD controls only when larger central text is present.
-  static func smallControl(_ edge: CGRect, beside body: CGRect) -> Bool {
-    guard !body.isNull, abs(body.midX - 0.5) <= 0.065, body.width >= 0.08,
-          edge.height < body.height * 0.68 else { return false }
-    return (edge.maxX <= body.minX && edge.midX < 0.33) ||
-           (edge.minX >= body.maxX && edge.midX > 0.67)
-  }
-
-  // Separate a marginal name/message pair from a centered subtitle
-  // even when Vision groups their baselines. A speaker label alone
-  // stays attached, as does a continuous mixed-language sentence.
-  static func sideMessage(_ edge: CGRect, text: String, beside body: CGRect, stacked: Bool = false) -> Bool {
-    guard !edge.isNull, !body.isNull, abs(body.midX - 0.5) <= 0.065,
-          body.width >= 0.08, edge.width >= 0.06 else { return false }
-    let left = edge.minX < 0.18 && body.minX - edge.maxX >= 0.025
-    let right = edge.maxX > 0.82 && edge.minX - body.maxX >= 0.025
-    guard left || right else { return false }
-    if stacked && edge.height < body.height * 0.93 &&
-       !text.trimmingCharacters(in: .whitespaces).hasSuffix(":") &&
-       !text.trimmingCharacters(in: .whitespaces).hasSuffix("：") { return true }
-    return text.range(of: #"[^\s:：]{2,}\s*[:：]\s*[^\s:：]{2,}"#,
-                      options: .regularExpression) != nil
-  }
-
   static func fit(_ ink: Data, generous: Bool) -> CaptionWindow? {
     guard ink.count == 448 else { return nil }
     var first = -1, last = -1, mass = 0, blocks = 0
@@ -762,19 +738,9 @@ private enum CaptionVision {
 
   enum Pass: String { case normal, white, color }
 
-  private final class Counts {
-    var observations = 0
-    var rejected = 0
-    var focused = false
-    var cropPercent = 100
-    var adaptive = false
-    var failed = false
-  }
-
   static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                     retryLow: Double, retryHigh: Double, first: Pass, second: Pass,
                     previous: String?, learned: Bool, focusWidth: Double, probe: Data?) -> [String: Any] {
-    let counts = Counts()
     let started = ProcessInfo.processInfo.systemUptime
     let baseline = (retryLow + retryHigh) / 2
     // Lazily sample once per frame. Reuse the profile for stroke comparison.
@@ -795,7 +761,7 @@ private enum CaptionVision {
       let narrow = pass != .normal
       return recognize(frame, bottom: narrow ? retryLow : bottom,
                        top: narrow ? retryHigh : top, pass: pass,
-                       window: learned && pass == .white ? fit() : nil, counts: counts)
+                       window: learned && pass == .white ? fit() : nil)
     }
     // Schedule recovery from the last *selected* subtitle, before unrelated
     // desktop text or an expensive survey can consume the retry budget.
@@ -814,7 +780,7 @@ private enum CaptionVision {
     let narrowFirst = focused || isolate
     var lines = narrowFirst
       ? recognize(frame, bottom: retryLow, top: retryHigh, pass: .white,
-                  verify: true, window: measured, isolate: isolate, suppressIcons: suppressIcons, fallbackWidth: focusWidth, counts: counts)
+                  verify: true, window: measured, isolate: isolate, suppressIcons: suppressIcons, fallbackWidth: focusWidth)
       : read(first)
     // During a survey, desktop labels outside the learned subtitle row
     // must not consume the one available narrow retry.
@@ -872,7 +838,7 @@ private enum CaptionVision {
                                      top: min(1.3, y + radius), pass: check, verify: true,
                                      window: verification, isolate: check == .white && strokes.layered,
                                      referenceScale: lines[index]["scale"] as? Double,
-                                     sharpness: strokes.sharpness, counts: counts)
+                                     sharpness: strokes.sharpness)
         let matches = alternatives.filter { row in
           guard let otherY = row["y"] as? Double else { return false }
           return abs(otherY - y) < height * 0.45 && hasChinese([row])
@@ -894,9 +860,7 @@ private enum CaptionVision {
       }
       lines[i].removeValue(forKey: "scale")
     }
-    return ["lines": lines, "seen": counts.observations, "rejected": counts.rejected,
-            "center": counts.focused, "width": counts.cropPercent,
-            "adaptive": counts.adaptive, "contrast": suppressIcons, "failed": counts.failed]
+    return ["lines": lines]
   }
 
   // A one-dimensional brightness profile, not a retained video frame.
@@ -975,10 +939,8 @@ private enum CaptionVision {
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                                 pass: Pass, verify: Bool = false, window: CaptionWindow? = nil,
                                 isolate: Bool = false, suppressIcons: Bool = false, fallbackWidth: Double = 0,
-                                referenceScale: Double? = nil, sharpness: Double? = nil,
-                                counts: Counts? = nil) -> [[String: Any]] {
+                                referenceScale: Double? = nil, sharpness: Double? = nil) -> [[String: Any]] {
     let centered = window != nil || fallbackWidth > 0
-    if centered { counts?.focused = true }
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     guard bounds.width > 0, bounds.height > 0 else { return [] }
@@ -991,10 +953,6 @@ private enum CaptionVision {
     let end = ceil(bounds.width * CGFloat(window?.right ?? (1 - fallback)))
     let strip = CGRect(x: bounds.minX + inset, y: bounds.minY + low,
                        width: end - inset, height: high - low)
-    if centered {
-      counts?.cropPercent = Int((100 * strip.width / bounds.width).rounded())
-      counts?.adaptive = window != nil
-    }
     var band = source.cropped(to: strip)
     if pass == .white {
       // Preserve white strokes while suppressing colored taskbar icons.
@@ -1055,10 +1013,8 @@ private enum CaptionVision {
     do {
       try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
     } catch {
-      counts?.failed = true
       return []
     }
-    counts?.observations += request.results?.count ?? 0
     // Vision can split English names out of a Chinese sentence. Reassemble
     // adjacent fragments on the same baseline before checking centering.
     var rows: [[(box: CGRect, text: String, confidence: Float, choices: [String])]] = []
@@ -1082,7 +1038,6 @@ private enum CaptionVision {
         guard centered, candidate.confidence >= 0.2,
               candidate.string.unicodeScalars.filter({ (0x3400...0x9FFF).contains($0.value) }).count >= 3
         else {
-          counts?.rejected += 1
           continue
         }
       }
@@ -1134,49 +1089,7 @@ private enum CaptionVision {
       var options: [[String]] = []
       var confidence: Float = 1
       let tallest = row.map { $0.box.height }.max() ?? 0
-      let main = row.filter { $0.box.height >= tallest * 0.8 }
-      let body = main.reduce(CGRect.null) { $0.union($1.box) }
-      let dialogue = main.contains { hasChinese([["text": $0.text]]) }
-      let ordered = row.filter { !dialogue || !CaptionWindow.smallControl($0.box, beside: body) }
-        .sorted { $0.box.minX < $1.box.minX }
-      var parts = ordered[...]
-      // Split at the largest word gap only, before joining OCR boxes.
-      if ordered.count >= 2 {
-        var split = 0
-        var gap: CGFloat = 0
-        for i in 1..<ordered.count {
-          let distance = ordered[i].box.minX - ordered[i - 1].box.maxX
-          if distance > gap { gap = distance; split = i }
-        }
-        if gap >= 0.025 {
-          let a = ordered[..<split], b = ordered[split...]
-          let left = a.reduce(CGRect.null) { $0.union($1.box) }
-          let right = b.reduce(CGRect.null) { $0.union($1.box) }
-          let prefix = a.map { $0.text }.joined(separator: " ")
-          let suffix = b.map { $0.text }.joined(separator: " ")
-          // Wrapped chat lines may lack a username. Require two other
-          // rows aligned on the same outside margin before inferring a column.
-          func stacked(_ edge: CGRect, onLeft: Bool) -> Bool {
-            var count = 0
-            for other in rows {
-              if other.contains(where: { item in
-                let dy = abs(item.box.midY - edge.midY)
-                let dx = onLeft ? item.box.minX - edge.minX : item.box.maxX - edge.maxX
-                return dy > edge.height * 0.8 && dy < edge.height * 6 &&
-                    abs(dx) < 0.05 && item.box.width < 0.4
-              }) { count += 1 }
-              if count >= 2 { return true }
-            }
-            return false
-          }
-          if hasChinese([["text": suffix]]), CaptionWindow.sideMessage(left, text: prefix, beside: right, stacked: stacked(left, onLeft: true)) {
-            parts = b
-          } else if hasChinese([["text": prefix]]), CaptionWindow.sideMessage(right, text: suffix, beside: left, stacked: stacked(right, onLeft: false)) {
-            parts = a
-          }
-        }
-      }
-      for part in parts {
+      for part in row.sorted(by: { $0.box.minX < $1.box.minX }) {
         // Drop tiny console fragments before joining a mixed-language row.
         // Keep paths rendered at the same size as the dialogue.
         if part.box.height < tallest * 0.68,
@@ -1206,16 +1119,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   private let channel: FlutterMethodChannel
   private let synthesizer = AVSpeechSynthesizer()
   private var pendingSpeech = Set<ObjectIdentifier>()
-  private var waitingReply: (text: String, rate: Float, expires: TimeInterval, token: String?)?
-  // Only opaque sequence numbers and delegate events cross back to Dart.
-  private var speechTokens = [ObjectIdentifier: String]()
-  private var speechEvents = [[String: String]]()
-
-  private func trace(_ token: String?, _ event: String) {
-    guard let token else { return }
-    if speechEvents.count >= 384 { speechEvents.removeFirst() }
-    speechEvents.append(["id": token, "event": event])
-  }
+  private var waitingReply: (text: String, rate: Float, expires: TimeInterval)?
   private lazy var captionVoice = AVSpeechSynthesisVoice(language: "zh-CN")
   private var voiceOverQuietUntil: TimeInterval = 0
 
@@ -1227,8 +1131,6 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
     channel.setMethodCallHandler { [weak self] call, result in
       guard let self else { result(nil); return }
       switch call.method {
-      case "speechEvents":
-        result(self.speechEvents)
       case "recognize":
         guard UIApplication.shared.applicationState == .active,
               let args = call.arguments as? [String: Any],
@@ -1274,8 +1176,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
             text,
             append: args["append"] as? Bool ?? false,
             ocr: ocr,
-            ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150,
-            token: ocr ? args["speechId"] as? String : nil
+            ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
           )
           if ocr {
             result(waiting ? "waiting" : "submitted")
@@ -1312,41 +1213,29 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private func halt() {
-    trace(waitingReply?.token, "dropped")
-    for token in speechTokens.values { trace(token, "stopped") }
-    speechTokens.removeAll()
     waitingReply = nil
     pendingSpeech.removeAll()
     synthesizer.stopSpeaking(at: .immediate)
   }
 
-  func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didStart utterance: AVSpeechUtterance) {
-    trace(speechTokens[ObjectIdentifier(utterance)], "started")
-  }
-
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    trace(speechTokens.removeValue(forKey: ObjectIdentifier(utterance)), "finished")
     guard pendingSpeech.remove(ObjectIdentifier(utterance)) != nil,
           let reply = waitingReply else { return }
     waitingReply = nil
     if ProcessInfo.processInfo.systemUptime <= reply.expires {
-      speak(reply.text, append: true, ocr: true, ratePercent: reply.rate, token: reply.token)
-    } else {
-      trace(reply.token, "expired")
+      speak(reply.text, append: true, ocr: true, ratePercent: reply.rate)
     }
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
-    trace(speechTokens.removeValue(forKey: ObjectIdentifier(utterance)), "cancelled")
     pendingSpeech.remove(ObjectIdentifier(utterance))
   }
 
-  private func speak(_ text: String, append: Bool, ocr: Bool, ratePercent: Float, token: String?) {
+  private func speak(_ text: String, append: Bool, ocr: Bool, ratePercent: Float) {
     // Keep only the latest rapid reply outside the synthesizer. A seek,
     // focus change, pause or replacement clears it along with spoken audio.
     if ocr && append && pendingSpeech.count >= 2 {
-      trace(waitingReply?.token, "replaced")
-      waitingReply = (text, ratePercent, ProcessInfo.processInfo.systemUptime + 1.2, token)
+      waitingReply = (text, ratePercent, ProcessInfo.processInfo.systemUptime + 1.2)
       return
     }
     if !append || pendingSpeech.count >= 2 { halt() }
@@ -1364,7 +1253,6 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
       AVSpeechUtteranceMaximumSpeechRate,
       max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * boundedPercent / 100)
     )
-    speechTokens[ObjectIdentifier(utterance)] = token
     pendingSpeech.insert(ObjectIdentifier(utterance))
     synthesizer.speak(utterance)
   }

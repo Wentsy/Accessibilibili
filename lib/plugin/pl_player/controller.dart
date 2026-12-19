@@ -117,10 +117,8 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   int _ccSeekDepth = 0;
   int _ccSourceGeneration = 0;
 
-  Future<String> get captionReport => _ocr.report;
-
   late final _ocr = CaptionOcr(
-    (text, append, id) => CcSpeechOutput.speakOcr(text, ccSpeechRate, append, id),
+    (text, append) => CcSpeechOutput.speakOcr(text, ccSpeechRate, append),
     () => unawaited(CcSpeechOutput.stop()),
   );
 
@@ -1225,7 +1223,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             _silenceCaptions();
           } else if (_ocr.enabled) {
             if (videoController?.id.value case final textureId?) {
-              _ocr.tick(textureId, position);
+              _ocr.tick(textureId);
             }
           } else {
             _ccSpeech.update(position, playing: true);

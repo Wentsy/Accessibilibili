@@ -16,46 +16,9 @@ import 'chinese_caption.dart';
 final class CaptionOcr {
   CaptionOcr(this.speak, this.stop);
 
-  final Future<String> Function(String, bool, String) speak;
+  final Future<String> Function(String, bool) speak;
   CaptionRecovery _recovery = CaptionRecovery();
   int _speechId = 0;
-  static int _sequence = 0;
-  final _events = <({String line, String? id})>[];
-  int _position = 0;
-
-  Future<String> get report async {
-    final snapshot = _events.toList();
-    final states = <String, List<String>>{};
-    try {
-      final events = await _channel.invokeListMethod<Object?>('speechEvents');
-      for (final event in events ?? const []) {
-        if (event case {'id': String id, 'event': String state}) {
-          (states[id] ??= []).add(state);
-        }
-      }
-    } on PlatformException {
-      // Keep the local record if iOS cannot supply delegate events.
-    } on MissingPluginException {
-      // An older host may not expose the speech callbacks.
-    }
-    return snapshot
-        .map((e) {
-          final status = states[e.id];
-          return status == null ? e.line : "${e.line} [${status.join(' > ')}]";
-        })
-        .join('\n');
-  }
-
-  // In memory only. Bound each line and clear it with the playback session.
-  static String _preview(String text) => String.fromCharCodes(
-    text.replaceAll(RegExp(r'\s+'), ' ').runes.take(240),
-  );
-
-  void _record(String event, {String? id}) {
-    if (_events.length >= 320) _events.removeAt(0);
-    _events.add((line: '$_position $event', id: id));
-  }
-
   final void Function() stop;
   static const _channel = MethodChannel('accessibilibili/cc_speech');
   final _clock = Stopwatch()..start();
@@ -63,8 +26,6 @@ final class CaptionOcr {
   CaptionOverlay _overlay = CaptionOverlay(null);
 
   void start(String? uploader) {
-    _events.clear();
-    _side.reset();
     _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
     _marks = CaptionMarks();
@@ -73,7 +34,6 @@ final class CaptionOcr {
   }
 
   final _ink = CaptionInk();
-  final _side = CaptionSideMessage();
   final _decision = CaptionDecision();
   final _block = CaptionBlock();
   Timer? _deadline;
@@ -95,7 +55,6 @@ final class CaptionOcr {
     _generation++;
     _speechId++;
     _recovery = CaptionRecovery();
-    if (!enabled) _events.clear();
     _deadline?.cancel();
     _deadline = null;
     _decision.reset();
@@ -105,7 +64,6 @@ final class CaptionOcr {
     _english.resetSamples();
     _overlay.resetPosition();
     _ink.reset();
-    _side.reset();
     _previous = null;
     if (!enabled) _band = CaptionBand();
     _probe = null;
@@ -115,7 +73,7 @@ final class CaptionOcr {
     _speaking = false;
   }
 
-  void tick(int textureId, Duration position) {
+  void tick(int textureId) {
     if (!enabled ||
         _busy ||
         _clock.elapsedMilliseconds < _next ||
@@ -123,7 +81,6 @@ final class CaptionOcr {
             ui.AppLifecycleState.resumed) {
       return;
     }
-    _position = position.inMilliseconds;
     _busy = true;
     final now = _clock.elapsedMilliseconds;
     final probe = now + 90 < _surveyDue && _band.retry(now) != null
@@ -172,19 +129,11 @@ final class CaptionOcr {
       if (!current()) return;
       final elapsed = _clock.elapsedMilliseconds - started;
       if (response == null || elapsed > 1500) {
-        _record(response == null ? 'no-frame' : 'late $elapsed');
         return;
       }
       if (response['skip'] == true) return;
       var weak = 0;
       final lines = response['lines'] as List;
-      final separated = lines.any(
-        (r) =>
-            r is Map &&
-            (r['isolated'] == true || r['alternateIsolated'] == true),
-      );
-      final native =
-          "seen=${response['seen']} low=${response['rejected']} crop=${response['center']} width=${response['width']}% auto=${response['adaptive']} layer=$separated contrast=${response['contrast']} error=${response['failed']}";
       final rows = <CaptionRow>[];
       final scores = <double, double>{};
       final agreed = <(double, String)>{};
@@ -219,19 +168,6 @@ final class CaptionOcr {
             );
             if (text == other) confidence = otherScore.toDouble();
           }
-          if (line case {'left': num l, 'right': num r}) {
-            final cleaned = _side.clean(
-              text,
-              y.toDouble(),
-              l.toDouble(),
-              r.toDouble(),
-              _clock.elapsedMilliseconds,
-            );
-            if (cleaned != text) {
-              _record('side-message');
-              text = cleaned;
-            }
-          }
           if (line case {'centered': true}) {
             if (confidence < .45) {
               weak++;
@@ -249,9 +185,6 @@ final class CaptionOcr {
       }
       if (probe != null && rows.isEmpty) return;
       final sample = _clock.elapsedMilliseconds;
-      final rawZh = rows
-          .where((r) => ChineseCaption.isChineseRow(r.text))
-          .length;
       final clean = _marks.filter(rows, sample);
       final chinese = _overlay.select(clean);
       final selected = _band.select(
@@ -263,11 +196,6 @@ final class CaptionOcr {
         sample,
       );
       if (weak == 0 && chinese.isNotEmpty) _recovery.clearWeak();
-      _record(
-        'ms=$elapsed rows=${lines.length} $native weak=$weak '
-        'probe=${probe != null} focus=${probe == null ? _scan.focusWidth : .58} rawZh=$rawZh clean=${clean.length} zh=${chinese.length} selected=${selected.length} '
-        'ocr=${_preview(selected.map((r) => r.text).join(" / "))}',
-      );
       if (probe != null && selected.isEmpty) return;
       final deferred = _recovery.take(selected);
       if (deferred != null) unawaited(_submit(deferred, false));
@@ -289,11 +217,6 @@ final class CaptionOcr {
           }
         }
       }
-      if (selected.length != 1) {
-        _side.reset();
-      } else if (profile != null) {
-        _side.remember(selected.single, left, right, sample);
-      }
       _ink.stabilize(selected, profile, left: left, right: right);
       if (_block.pending && !_block.accepts(selected)) {
         _deadline?.cancel();
@@ -308,7 +231,6 @@ final class CaptionOcr {
         final row = selected.single;
         final stableDialogue =
             _ink.sameStrokes && _decision.matchesVisibleDialogue(row.text);
-        if (stableDialogue) _record('stable-dialogue');
         if (_english.newChineseTurn &&
             !stableDialogue &&
             !_decision.sameReading(
@@ -337,7 +259,6 @@ final class CaptionOcr {
             _decision.pending &&
             !_decision.waitingForQuestion) {
           ready = _decision.flush();
-          if (ready != null) _record('same-frame');
         }
       } else {
         final prior = _decision.flush();
@@ -352,7 +273,6 @@ final class CaptionOcr {
       }
       final confirm = _decision.needsTieBreak || _block.needsTieBreak;
       final pending = _decision.pending || _block.pending;
-      if (confirm) _record('confirm-glyph');
       if (!pending || ready != null || confirm) {
         _deadline?.cancel();
         _deadline = null;
@@ -409,9 +329,8 @@ final class CaptionOcr {
           _next = started + delay;
         }
       }
-    } catch (error) {
+    } catch (_) {
       if (!current()) return;
-      _record('exception ${error.runtimeType}');
       // Some decoder surfaces cannot be captured. Keep playback independent.
       _next = probe == null ? _clock.elapsedMilliseconds + 3000 : originalDue;
     } finally {
@@ -421,20 +340,14 @@ final class CaptionOcr {
 
   void _deliver(List<String> lines) {
     final raw = _history.update(lines, confirmed: lines.length == 1);
-    if (raw == null) {
-      _record('history');
-      return;
-    }
+    if (raw == null) return;
     final text = _echo.filter(
       raw,
       _clock.elapsedMilliseconds,
       continuation: _history.continuation,
       expanded: lines.length == 1 ? lines.single : null,
     );
-    if (text == null) {
-      _record('echo');
-      return;
-    }
+    if (text == null) return;
     _speaking = true;
     final follow = _scan.shouldAppend(_clock.elapsedMilliseconds, text);
     unawaited(_submit(text, follow || _history.continuation));
@@ -443,11 +356,8 @@ final class CaptionOcr {
   Future<void> _submit(String text, bool append) async {
     final id = ++_speechId;
     _recovery.defer(null);
-    final token = (++_sequence).toString();
-    _record('send#$token append=$append text=${_preview(text)}', id: token);
-    final status = await speak(text, append, token);
+    final status = await speak(text, append);
     if (id != _speechId) return;
-    _record('speech#$token=$status');
     if (status == 'focus') _recovery.defer(text);
   }
 }
