@@ -118,7 +118,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
   int _ccSourceGeneration = 0;
 
   late final _ocr = CaptionOcr(
-    _speakCaption,
+    (text, append) => CcSpeechOutput.speakOcr(text, ccSpeechRate, append),
     () => unawaited(CcSpeechOutput.stop()),
   );
 

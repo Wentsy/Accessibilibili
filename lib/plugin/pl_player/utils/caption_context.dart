@@ -1,0 +1,374 @@
+import 'caption_decision.dart';
+import 'caption_overlay.dart';
+import 'chinese_caption.dart';
+
+/// A short speech history across OCR layout changes. Compare whole lines,
+/// not individual words in a running caption.
+final class CaptionEcho {
+  static final _noise = RegExp(
+    r'(?<![0-9])[.．]|[.．](?![0-9])|[^\p{L}\p{N}.．]',
+    unicode: true,
+  );
+  final _recent = <({String body, String speaker, int time})>[];
+
+  int _turnStart = -1;
+  void reset() {
+    _turnStart = -1;
+    _recent.clear();
+  }
+
+  // Still reject exact echoes across a change of translation, but do not
+  // merge two similar Chinese sentences belonging to distinct turns.
+  void newTurn(int now) => _turnStart = now;
+
+  String? filter(
+    String text,
+    int now, {
+    required bool continuation,
+    String? expanded,
+  }) {
+    _recent.removeWhere((entry) => now - entry.time > 4000);
+    final result = <String>[];
+    final lines = text.split('。').where((s) => s.trim().isNotEmpty).toList();
+    // A line break may move on every pass. Remember both layouts.
+    final joined = text.toLowerCase().replaceAll(_noise, '');
+    final wrapped =
+        lines.length > 1 &&
+        joined.length >= 6 &&
+        lines.every((s) => CaptionDecision.dialogue(s) == s);
+    if (wrapped && _recent.any((e) => e.body == joined && e.speaker.isEmpty)) {
+      return null;
+    }
+    for (final line in lines) {
+      final dialogue = CaptionDecision.dialogue(line);
+      final speaker = line
+          .substring(0, line.length - dialogue.length)
+          .toLowerCase()
+          .replaceAll(_noise, '');
+      final body = dialogue.toLowerCase().replaceAll(_noise, '');
+      final long = body.length >= 4;
+      final duplicate =
+          long &&
+          _recent.any(
+            (e) =>
+                (speaker.isEmpty ||
+                    e.speaker.isEmpty ||
+                    speaker == e.speaker ||
+                    (e.body == body &&
+                        now - e.time <= 2000 &&
+                        CaptionDecision.similarLabel(speaker, e.speaker))) &&
+                ((e.body == body &&
+                        (body.length >= 6 || now - e.time <= 1500)) ||
+                    (e.time > _turnStart &&
+                        !continuation &&
+                        now - e.time <= 2100 &&
+                        !body.startsWith(e.body) &&
+                        CaptionHistory.ocrVariant(e.body, body)) ||
+                    (e.time > _turnStart &&
+                        body.length >= 6 &&
+                        !continuation &&
+                        now - e.time <= 2200 &&
+                        e.body.length > body.length &&
+                        e.body.contains(body) &&
+                        body.length * 2 >= e.body.length &&
+                        !_meaning.hasMatch(e.body.replaceFirst(body, '')) &&
+                        !RegExp(r'[a-z]').hasMatch(e.body))),
+          );
+      if (duplicate) continue;
+      result.add(line);
+      if (long) _recent.add((body: body, speaker: speaker, time: now));
+    }
+    // History emits only the new suffix of a running line. Also remember
+    // the complete caption so its return after an OCR gap is silent.
+    if (continuation && expanded != null && result.isNotEmpty) {
+      final dialogue = CaptionDecision.dialogue(expanded);
+      final body = dialogue.toLowerCase().replaceAll(_noise, '');
+      final speaker = expanded
+          .substring(0, expanded.length - dialogue.length)
+          .toLowerCase()
+          .replaceAll(_noise, '');
+      if (body.length >= 6)
+        _recent.add((body: body, speaker: speaker, time: now));
+    }
+    if (wrapped) _recent.add((body: joined, speaker: '', time: now));
+    if (_recent.length > 16) _recent.removeRange(0, _recent.length - 16);
+    return result.isEmpty ? null : result.join('。');
+  }
+
+  static final _meaning = RegExp(r'[0-9０-９不沒没無无未非別别一二三四五六七八九十]');
+}
+
+/// A logo stays put while nearby dialogue changes. Track upper and lower
+/// marks independently. Never learn from time alone.
+final class CaptionMarks {
+  static final _noise = RegExp(r'[^\p{L}\p{N}]', unicode: true);
+  final _marks = <String, _Mark>{};
+  List<CaptionRow> filter(List<CaptionRow> rows, int now) {
+    _marks.removeWhere((_, v) => now - v.last > 30000);
+    final kept = <CaptionRow>[];
+    for (final row in rows) {
+      final key = row.text.toLowerCase().replaceAll(_noise, '');
+      if (key.length < 2 || key.length > 40) {
+        kept.add(row);
+        continue;
+      }
+      var mark = _marks[key];
+      if (mark == null ||
+          (mark.y - row.y).abs() > .04 ||
+          (mark.size - row.height).abs() > row.height * .4) {
+        if (_marks.length >= 48) _marks.remove(_marks.keys.first);
+        mark = _marks[key] = _Mark(row, now);
+      }
+      mark.last = now;
+      if (!mark.learned) {
+        for (final other in rows) {
+          if ((row.y - other.y).abs() < other.height * .85 ||
+              row.height > other.height * .88)
+            continue;
+          // Changing English OCR guesses cannot turn the smaller Chinese
+          // translation underneath them into a permanent watermark.
+          if (ChineseCaption.isChineseRow(row.text) &&
+              !ChineseCaption.isChineseRow(other.text))
+            continue;
+          final partner = other.text.toLowerCase().replaceAll(_noise, '');
+          if (partner.length >= 3 && partner != key) {
+            if (mark.partners.length < 3) mark.partners.add(partner);
+            break;
+          }
+        }
+        mark.learned = mark.partners.length >= 3 && now - mark.first >= 2000;
+      }
+      if (!mark.learned) kept.add(row);
+    }
+    return kept;
+  }
+}
+
+final class _Mark {
+  _Mark(CaptionRow row, this.first)
+    : y = row.y,
+      size = row.height,
+      last = first;
+  final double y, size;
+  final int first;
+  int last;
+  final partners = <String>{};
+  bool learned = false;
+}
+
+/// English is eligible only when no Chinese dialogue survives filtering.
+final class EnglishFallback {
+  static final _word = RegExp(r"[A-Za-z]+(?:['’-][A-Za-z]+)*");
+  static final _ui = RegExp(
+    r'https?://|www\.|[\u3400-\u9fff@\\{}<>|=]|[a-z0-9]\.(com|org|net|exe|io|ai)\b|[A-Za-z]:/|[/]{2}',
+    caseSensitive: false,
+  );
+  static final _plain = RegExp(r'''^[A-Za-z0-9\s.,!?:;…“”'"‘’()\-–—%+&/]+$''');
+  static bool eligible(String text) =>
+      _plain.hasMatch(text) &&
+      !_ui.hasMatch(text) &&
+      _word.hasMatch(text) &&
+      text.length <= 160;
+
+  bool newChineseTurn = false;
+  static bool _differentSentence(String before, String after) {
+    Set<String> words(String s) =>
+        _word.allMatches(s.toLowerCase()).map((m) => m[0]!).toSet();
+    final a = words(before);
+    final b = words(after);
+    return a.difference(b).length >= 2 && b.difference(a).length >= 2;
+  }
+
+  CaptionRow? _primary;
+  CaptionRow? _translation;
+  // Compare vertical positions in the original strip, independent of zoom.
+  static bool _near(CaptionRow a, CaptionRow b) =>
+      (a.y - b.y).abs() < (a.height + b.height) * .31;
+
+  bool _allowed(CaptionRow row) {
+    final primary = _primary;
+    final translation = _translation;
+    if (primary == null) return true;
+    if (translation != null && _near(row, translation)) return false;
+    return _near(row, primary) && row.height >= primary.height * .62;
+  }
+
+  int _lastEnglish = -10000;
+  CaptionRow? _previous;
+  bool _established = false;
+  void resetSamples() {
+    _previous = null;
+    _established = false;
+  }
+
+  List<CaptionRow> select(
+    List<CaptionRow> rows,
+    List<CaptionRow> chinese,
+    int now,
+  ) {
+    newChineseTurn = false;
+    if (chinese.isNotEmpty) {
+      final primary = chinese.reduce((a, b) => a.height >= b.height ? a : b);
+      final previous = _primary;
+      _primary = primary;
+      if (_translation != null && _near(primary, _translation!)) {
+        _translation = null;
+      }
+      // Learn a parallel English row in either order. A missed Chinese
+      // line must never promote that translation after a timeout.
+      for (final other in rows) {
+        final distance = (other.y - primary.y).abs();
+        if (eligible(other.text) &&
+            distance >= primary.height * .7 &&
+            distance <= primary.height * 2.8 &&
+            other.height >= primary.height * .55) {
+          final prior = _translation;
+          newChineseTurn =
+              chinese.length == 1 &&
+              previous != null &&
+              previous.text != primary.text &&
+              prior != null &&
+              _near(prior, other) &&
+              _differentSentence(prior.text, other.text);
+          _translation = other;
+          break;
+        }
+      }
+      resetSamples();
+      return chinese;
+    }
+
+    final possible = rows
+        .where(
+          (row) =>
+              row.height >= .075 &&
+              row.height <= .32 &&
+              row.y <= .85 &&
+              eligible(row.text) &&
+              _allowed(row),
+        )
+        .toList();
+    if (possible.isEmpty || possible.length > 2) {
+      resetSamples();
+      return const [];
+    }
+    final row = possible.last;
+    final old = _previous;
+    final same =
+        old != null &&
+        (old.y - row.y).abs() < row.height * .65 &&
+        (old.height - row.height).abs() < row.height * .35 &&
+        now - _lastEnglish < 1400;
+    if (!same) _established = false;
+    final sameText =
+        same &&
+        old.text.toLowerCase().replaceAll(CaptionEcho._noise, '') ==
+            row.text.toLowerCase().replaceAll(CaptionEcho._noise, '');
+    final words = _word.allMatches(row.text).length;
+    if (!_established &&
+        _primary == null &&
+        words < 2 &&
+        !RegExp(r'^[A-Z][A-Za-z0-9.+-]{1,18}$').hasMatch(row.text))
+      return const [];
+    _previous = row;
+    _lastEnglish = now;
+    if (!_established && !sameText) return const [];
+    _established = true;
+    return possible
+        .where(
+          (r) =>
+              (r.y - row.y).abs() <= row.height * 2.2 &&
+              r.height >= row.height * .75,
+        )
+        .toList();
+  }
+}
+
+/// Require agreement from independent captures before promoting weak OCR.
+/// Centered attempts can be separated by two ordinary misses.
+final class CaptionRecovery {
+  String? _key;
+  int _seen = 0;
+  double _y = 0;
+  String? _deferred;
+
+  bool confirm(String text, double y, int now) {
+    if (!ChineseCaption.isChineseRow(text)) return false;
+    final key = text.replaceAll(CaptionEcho._noise, '');
+    final confirmed =
+        key == _key &&
+        now > _seen &&
+        now - _seen <= 2600 &&
+        (y - _y).abs() < .04;
+    _key = key;
+    _seen = now;
+    _y = y;
+    return confirmed;
+  }
+
+  void clearWeak() => _key = null;
+
+  void defer(String? text) => _deferred = text;
+
+  // Never replay from a timer. Retry only the very same visible sentence.
+  String? take(List<CaptionRow> rows) {
+    final value = _deferred;
+    _deferred = null;
+    if (value == null || rows.length != 1 || rows.single.text != value)
+      return null;
+    return value;
+  }
+}
+
+/// Hold simultaneous rows in display order. Never carry a vote across a
+/// speaker change, a scroll or a new layout. Use the same deadline as one row.
+final class CaptionBlock {
+  final _lines = <CaptionDecision>[];
+  final _ready = <String?>[];
+  final _positions = <double>[];
+
+  bool get pending => _lines.isNotEmpty;
+  bool get needsTieBreak => _lines.any((line) => line.needsTieBreak);
+
+  bool accepts(List<CaptionRow> rows) {
+    if (rows.length != _lines.length) return false;
+    for (var i = 0; i < rows.length; i++) {
+      if ((rows[i].y - _positions[i]).abs() > rows[i].height * .5 ||
+          !_lines[i].sameReading(rows[i].text))
+        return false;
+    }
+    return true;
+  }
+
+  void reset() {
+    _lines.clear();
+    _ready.clear();
+    _positions.clear();
+  }
+
+  List<String> flush() {
+    final result = <String>[];
+    for (var i = 0; i < _lines.length; i++) {
+      final line = _ready[i] ?? _lines[i].flush();
+      if (line != null) result.add(line);
+    }
+    reset();
+    return result;
+  }
+
+  List<String>? observe(List<CaptionRow> rows, Map<double, double> scores) {
+    assert(rows.length > 1 && (!pending || accepts(rows)));
+    if (!pending) {
+      for (final row in rows) {
+        _lines.add(CaptionDecision());
+        _ready.add(null);
+        _positions.add(row.y);
+      }
+    }
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      _ready[i] ??= _lines[i].observe(row.text, scores[row.y] ?? 0);
+    }
+    return _ready.contains(null) ? null : flush();
+  }
+}

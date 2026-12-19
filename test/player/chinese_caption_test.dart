@@ -5,6 +5,53 @@ import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('resume a short question after one missing OCR sample', () {
+    final h = CaptionHistory(ocr: true);
+    expect(h.update(['你懂吧？'], confirmed: true), '你懂吧？');
+    expect(h.update([]), null);
+    expect(h.update(['你懂吧？就是…'], confirmed: true), '就是…');
+    expect(h.continuation, true);
+    h.reset();
+    h.update(['你懂吧？'], confirmed: true);
+    h.update([]);
+    h.update([]);
+    expect(h.update(['你懂吧？就是…'], confirmed: true), '你懂吧？就是…');
+  });
+  test('OCR stabilizes alternating spellings independently for each row', () {
+    for (final pair in [
+      ['我得找高人指点两下', '我得找高人指占两下'],
+      ['我今天下午要去台北吃飯', '我今天下午要去台北吃飲'],
+      ['你怎么看 X 上那些人', '你怎么看 Ｘ 上那些人'],
+    ]) {
+      final h = CaptionHistory(ocr: true);
+      expect(h.update([pair.first]), pair.first);
+      for (final i in [0, 1, 1, 0, 0, 1, 1, 0, 0]) {
+        expect(h.update([pair[i]]), null);
+      }
+      expect(h.update([pair.last, '請進']), '請進');
+      expect(h.update([pair.first, '你好']), '你好');
+      h.reset();
+      expect(h.update([pair.first]), pair.first);
+    }
+  });
+
+  test('keep real changes and prevent repeated flips after confirmation', () {
+    final h = CaptionHistory(ocr: true);
+    const a = '我今天要去台北吃飯';
+    const b = '我今天要去台南吃飯';
+    expect(h.update([a]), a);
+    expect(h.update([a]), null);
+    expect(h.update([b]), null);
+    expect(h.update([b]), null);
+    expect(h.update([b]), b);
+    for (final s in [a, a, a, b, b, a, a, a]) {
+      expect(h.update([s]), null);
+    }
+    expect(h.update(['下一位請進']), '下一位請進');
+    expect(h.update([a]), a);
+    expect(h.update([b, a]), b);
+  });
+
   test('select Chinese and suppress repeated video captions', () {
     expect(ChineseCaption.language('ai-zh-Hans'), true);
     expect(ChineseCaption.language('zh_TW'), true);
@@ -113,6 +160,49 @@ void main() {
     const line = '這是一句足夠長的測試字幕';
     expect(cc.update([line]), line);
     expect(cc.update([line.replaceFirst('句', '段')]), '這是一段足夠長的測試字幕');
+  });
+
+  test('OCR classifies each assembled row by text, including rare Han', () {
+    final h = CaptionHistory(ocr: true);
+    expect(h.update(['2026', 'Hello world', 'ありがとう世界', '한글中文']), null);
+    expect(
+      h.update(['English first', '用 iPhone 16 Pro Max 和 Café']),
+      '用 iPhone 16 Pro Max 和 Café',
+    );
+    expect(h.update(['用 iPhone 16 Pro Max 和 Café', 'English second']), null);
+    expect(h.update(['𠮷']), '𠮷');
+    expect(h.update(['〇']), '〇');
+    expect(h.update(['長度為 3.5 公分']), '長度為 3.5 公分');
+    expect(h.update(['長度為 35 公分']), '長度為 35 公分');
+  });
+
+  test('OCR confirms persistent edits and lets short replies return', () {
+    final h = CaptionHistory(ocr: true);
+    const a = '我今天下午要去台北吃飯';
+    const b = '我今天下午要去台南吃飯';
+    expect(h.update([a]), a);
+    expect(h.update([b]), null);
+    expect(h.update([b]), b);
+    expect(h.update(['吃飯']), null);
+    expect(h.update(['吃飯']), '吃飯');
+    h.update([]);
+    h.update([]);
+    expect(h.update(['吃飯']), '吃飯');
+    h.reset();
+    expect(h.update([a]), a);
+  });
+
+  test('OCR tracks retained rows, temporary drops, reflow and scrolling', () {
+    final h = CaptionHistory(ocr: true);
+    expect(h.update(['你在哪裡', '在這裡']), '你在哪裡。在這裡');
+    expect(h.update(['你在哪裡']), null);
+    expect(h.update(['你在哪裡', '在這裡']), null);
+    expect(h.update(['快點過來', '在這裡']), '快點過來');
+    expect(h.update(['在這裡', '一起回家']), '一起回家');
+    expect(h.update(['在這裡一起回家']), null);
+    expect(h.update(['一起回家吃飯']), '吃飯');
+    expect(h.continuation, true);
+    expect(h.update(['一起回家吃飯吧']), '吧');
   });
 
   test(

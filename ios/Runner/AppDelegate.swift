@@ -656,75 +656,458 @@ private final class IOSTextLinkRotor {
   }
 }
 
+// Geometry in original frame coordinates. Only the middle 448 of 512
+// columns are sampled. Leave the full survey responsible for edge text.
+private struct CaptionWindow {
+  let left: Double
+  let right: Double
+  let density: Double
+
+  // Count occupied scanlines in eight-column tiles, independent of the
+  // language. A second, much shorter typeface must flank both sides.
+  static func layered(_ bright: [UInt32], _ visible: [UInt32]) -> Bool {
+    guard bright.count == 56, visible.count == 56 else { return false }
+    let heights = bright.map { $0.nonzeroBitCount }
+    guard let peak = heights.max(), peak >= 12, peak <= 23 else { return false }
+    let tall = heights.indices.filter { heights[$0] * 3 >= peak * 2 }
+    guard tall.count >= 3, let left = tall.first, let right = tall.last,
+          left >= 2, right < 54, right - left < tall.count * 2 else { return false }
+    func small(_ i: Int) -> Bool {
+      let h = visible[i].nonzeroBitCount
+      return h >= 2 && h * 2 <= peak && heights[i] * 3 < peak
+    }
+    let before = max(0, left - 6)..<left
+    let after = (right + 1)..<min(56, right + 7)
+    return before.filter(small).count >= 2 && after.filter(small).count >= 2
+  }
+
+  // Probe only the subtitle strip, in fixed video coordinates. Ignore
+  // sparse icon motion and reject large, bright scene changes.
+  static func changed(_ old: Data, _ current: Data) -> Bool {
+    guard current.count == 448, old.count == 448 else { return false }
+    var ink = 0, delta = 0, active = 0, changed = 0
+    for start in stride(from: 0, to: 448, by: 8) {
+      var sum = 0, difference = 0
+      for i in start..<(start + 8) {
+        sum += Int(current[i])
+        difference += abs(Int(current[i]) - Int(old[i]))
+      }
+      if sum >= 18 && sum <= 144 {
+        active += 1
+        if difference >= 15 { changed += 1 }
+      }
+      ink += sum
+      delta += difference
+    }
+    return active >= 3 && changed >= 2 && ink >= 96 && ink < 4200 && delta >= 65
+  }
+
+  static func fit(_ ink: Data, generous: Bool) -> CaptionWindow? {
+    guard ink.count == 448 else { return nil }
+    var first = -1, last = -1, mass = 0, blocks = 0
+    for x in stride(from: 0, to: 448, by: 8) {
+      var sum = 0
+      for i in x..<(x + 8) { sum += Int(ink[i]) }
+      // Ignore sparse icon highlights. Reject broad white backgrounds.
+      if sum < 18 { continue }
+      if sum > 144 { return nil }
+      // A short gap can be a speaker label, punctuation or a space.
+      if last >= 0 && x - last > 32 { return nil }
+      if first < 0 { first = x }
+      last = x + 8
+      mass += sum
+      blocks += 1
+    }
+    guard blocks >= 3, mass >= 96, first > 0, last < 448 else { return nil }
+    let mid = Double(first + last + 64) / 1024
+    guard abs(mid - 0.5) <= 0.16 else { return nil }
+    // Sparse punctuation can shift the apparent center of a short line.
+    let center = abs(mid - 0.5) < 0.055 ? 0.5 : mid
+    let padding = generous ? 0.115 : 0.065
+    let half = Double(last - first) / 1024 + abs(mid - center) + padding
+    guard center > half, center + half < 1 else { return nil }
+    return CaptionWindow(left: center - half, right: center + half,
+                         density: Double(mass) / Double(blocks * 192))
+  }
+}
+
 /// Materialize just the subtitle strip before mpv recycles its video surface.
 private enum CaptionVision {
   static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
   private static let context = CIContext(options: [.cacheIntermediates: false])
 
-  static func lines(_ frame: CVPixelBuffer) -> [[String: Any]] {
+  enum Pass: String { case normal, white, color }
+
+  static func lines(_ frame: CVPixelBuffer, bottom: Double, top: Double,
+                    retryLow: Double, retryHigh: Double, first: Pass, second: Pass,
+                    previous: String?, learned: Bool, focusWidth: Double, probe: Data?) -> [String: Any] {
+    let started = ProcessInfo.processInfo.systemUptime
+    let baseline = (retryLow + retryHigh) / 2
+    // Lazily sample once per frame. Reuse the profile for stroke comparison.
+    var profile: Profile?
+    func ink() -> Profile {
+      if let existing = profile { return existing }
+      let data = whiteColumns(frame, y: CGFloat(baseline))
+      profile = data
+      return data
+    }
+    if let prior = probe, !CaptionWindow.changed(prior, ink().columns) {
+      return ["skip": true]
+    }
+    func fit() -> CaptionWindow? {
+      return CaptionWindow.fit(ink().columns, generous: focusWidth > 0.5)
+    }
+    func read(_ pass: Pass) -> [[String: Any]] {
+      let narrow = pass != .normal
+      return recognize(frame, bottom: narrow ? retryLow : bottom,
+                       top: narrow ? retryHigh : top, pass: pass,
+                       window: learned && pass == .white ? fit() : nil)
+    }
+    // Schedule recovery from the last *selected* subtitle, before unrelated
+    // desktop text or an expensive survey can consume the retry budget.
+    let focused = (0.30...0.70).contains(focusWidth)
+    // Reuse the existing first pass, preserving full-width relocation
+    // surveys and a normal fallback if the brighter layer is unreadable.
+    let layered = (focused || (learned && top < 1.29)) && ink().layered
+    let measured = focused || layered ? fit() : nil
+    let isolate = layered && measured != nil
+    // A row of colored icons can defeat the normal crop estimator.
+    // Try a brighter foreground on the first recovery width only.
+    // The wider recovery pass can also encounter small dim icons below
+    // bright text. Preserve a normal exposure for at least one retry.
+    let suppressIcons = focused && !isolate && (focusWidth < 0.5
+      ? ink().colorClutter : (!ink().colorClutter && ink().brightText))
+    let narrowFirst = focused || isolate
+    var lines = narrowFirst
+      ? recognize(frame, bottom: retryLow, top: retryHigh, pass: .white,
+                  verify: true, window: measured, isolate: isolate, suppressIcons: suppressIcons, fallbackWidth: focusWidth)
+      : read(first)
+    // During a survey, desktop labels outside the learned subtitle row
+    // must not consume the one available narrow retry.
+    let checkBand = !narrowFirst && learned && first == .normal
+    let needsRecovery = !hasChinese(lines.filter { row in
+      guard checkBand else { return true }
+      guard let y = row["y"] as? Double else { return false }
+      return (retryLow...retryHigh).contains(y)
+    })
+    // An extra probe never consumes the full survey or creates a blank
+    // turn. The regular scan remains due at its original deadline.
+    if probe != nil && needsRecovery { return ["skip": true] }
+    if needsRecovery, ProcessInfo.processInfo.systemUptime - started < 0.32 {
+      let retry = read(narrowFirst ? .normal : second)
+      if lines.isEmpty || (narrowFirst && !retry.isEmpty) || hasChinese(retry) {
+        // Retain a second speaker when the retry recovered only one row.
+        let extra: [[String: Any]] = checkBand ? lines.filter { row in
+          guard let y = row["y"] as? Double else { return false }
+          return y < retryLow || y > retryHigh
+        } : []
+        lines = (retry + extra).sorted {
+          ($0["y"] as? Double ?? 0) > ($1["y"] as? Double ?? 0)
+        }
+      }
+    }
+    // Compare the original pixels, independent of the OCR pass and its zoom.
+    let chinese = lines.indices.filter { hasChinese([lines[$0]]) }
+    // Extra desktop text should not disable the stroke comparison. Sample
+    // at most one row, and only when the learned band disambiguates it.
+    let targets = chinese.count == 1 ? chinese : chinese.filter { index in
+      guard learned, let y = lines[index]["y"] as? Double else { return false }
+      return abs(y - baseline) < 0.055
+    }
+    if targets.count == 1, let index = targets.first,
+       let y = lines[index]["y"] as? Double,
+       let height = lines[index]["height"] as? Double,
+       height >= 0.07, height <= 0.19 {
+      let sampleY = learned && abs(y - baseline) < 0.04 ? baseline : y
+      let strokes = sampleY == baseline ? ink() : whiteColumns(frame, y: CGFloat(sampleY))
+      lines[index]["ink"] = FlutterStandardTypedData(bytes: strokes.columns)
+      // Verify a new line on this same frame before speech. Never run a
+      // third Vision request, wait for a future frame or queue a correction.
+      if probe == nil, chinese.count == 1, !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
+         ProcessInfo.processInfo.systemUptime - started < 0.22 {
+        let radius = min(0.22, max(0.10, height * 0.86))
+        let check: Pass = narrowFirst || first == .white ? .color : .white
+        // Never crop out a name or digits already seen in the survey.
+        var verification: CaptionWindow?
+        if check == .white, let candidate = CaptionWindow.fit(strokes.columns, generous: false),
+           let left = lines[index]["left"] as? Double, left > candidate.left,
+           let right = lines[index]["right"] as? Double, right < candidate.right {
+          verification = candidate
+        }
+        let alternatives = recognize(frame, bottom: max(0, y - radius),
+                                     top: min(1.3, y + radius), pass: check, verify: true,
+                                     window: verification, isolate: check == .white && strokes.layered,
+                                     referenceScale: lines[index]["scale"] as? Double,
+                                     sharpness: strokes.sharpness)
+        let matches = alternatives.filter { row in
+          guard let otherY = row["y"] as? Double else { return false }
+          return abs(otherY - y) < height * 0.45 && hasChinese([row])
+        }
+        if matches.count == 1, let alternate = matches.first {
+          if alternate["isolated"] as? Bool == true {
+            lines[index]["alternateIsolated"] = true
+          }
+          lines[index]["alternateChoices"] = alternate["choices"]
+          lines[index]["alternate"] = alternate["text"]
+          lines[index]["alternateConfidence"] = alternate["confidence"]
+        }
+      }
+    }
+    // Only transfer secondary strings for a verified disagreement.
+    for i in lines.indices {
+      if lines[i]["alternate"] == nil {
+        lines[i].removeValue(forKey: "choices")
+      }
+      lines[i].removeValue(forKey: "scale")
+    }
+    return ["lines": lines]
+  }
+
+  // A one-dimensional brightness profile, not a retained video frame.
+  private struct Profile {
+    let columns: Data
+    let layered: Bool
+    let sharpness: Double
+    let colorClutter: Bool
+    let brightText: Bool
+  }
+
+  private static func whiteColumns(_ frame: CVPixelBuffer, y: CGFloat) -> Profile {
+    let source = CIImage(cvPixelBuffer: frame)
+    let bounds = source.extent
+    let center = (y * 20).rounded() / 20
+    let height = bounds.height / 20
+    let low = max(0, bounds.height * 0.32 * center - height / 2)
+    let strip = CGRect(x: bounds.minX, y: bounds.minY + low,
+                       width: bounds.width, height: height)
+    let band = source.cropped(to: strip)
+      .transformed(by: CGAffineTransform(translationX: -strip.minX, y: -strip.minY))
+      .transformed(by: CGAffineTransform(scaleX: 512 / strip.width, y: 24 / height))
+    var pixels = [UInt8](repeating: 0, count: 512 * 24 * 4)
+    pixels.withUnsafeMutableBytes { buffer in
+      guard let base = buffer.baseAddress else { return }
+      context.render(band, toBitmap: base, rowBytes: 512 * 4,
+                     bounds: CGRect(x: 0, y: 0, width: 512, height: 24),
+                     format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
+    }
+    var columns = [UInt8](repeating: 0, count: 448)
+    var bright = [UInt32](repeating: 0, count: 56)
+    var visible = bright
+    var white = 0, core = 0, colored = 0, highlights = 0
+    for row in 0..<24 {
+      let bit = UInt32(1) << row
+      for x in 32..<480 {
+        let i = (row * 512 + x) * 4
+        let value = min(pixels[i], pixels[i + 1], pixels[i + 2])
+        if x >= 156 && x < 356 {
+          if value > 205 { highlights += 1 }
+          if Int(max(pixels[i], pixels[i + 1], pixels[i + 2])) - Int(value) > 65 {
+            colored += 1
+          }
+        }
+        let tile = (x - 32) / 8
+        if value >= 96 { visible[tile] |= bit }
+        if value > 160 {
+          bright[tile] |= bit
+          white += 1
+          if value >= 220 { core += 1 }
+          columns[x - 32] += 1
+        }
+      }
+    }
+    // Use the share of bright stroke cores as a contrast proxy. Avoid
+    // sharpening saturated edges or amplifying a nearly empty strip.
+    let fraction = Double(core) / Double(max(1, white))
+    let sharpness = white < 96 || fraction > 0.65 ? 0.15 : (fraction < 0.3 ? 0.42 : 0.30)
+    return Profile(columns: Data(columns), layered: CaptionWindow.layered(bright, visible),
+                   sharpness: sharpness,
+                   colorClutter: colored >= 240 && highlights >= 100 && highlights < 1800,
+                   brightText: highlights >= 160 && highlights < 1350 && fraction >= 0.22)
+  }
+
+  private static func hasChinese(_ rows: [[String: Any]]) -> Bool {
+    rows.contains { row in
+      guard let text = row["text"] as? String else { return false }
+      // A stray icon can introduce letters rejected by the Dart language filter.
+      guard text.range(of: #"\p{Han}"#, options: .regularExpression) != nil else { return false }
+      let other = text.replacingOccurrences(of: #"[\p{Han}\p{Latin}]"#, with: "",
+                                            options: .regularExpression)
+      return other.rangeOfCharacter(from: .letters) == nil
+    }
+  }
+
+  private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
+                                pass: Pass, verify: Bool = false, window: CaptionWindow? = nil,
+                                isolate: Bool = false, suppressIcons: Bool = false, fallbackWidth: Double = 0,
+                                referenceScale: Double? = nil, sharpness: Double? = nil) -> [[String: Any]] {
+    let centered = window != nil || fallbackWidth > 0
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
     guard bounds.width > 0, bounds.height > 0 else { return [] }
     // Core Image uses a lower-left origin.
-    let strip = CGRect(x: bounds.minX, y: bounds.minY, width: bounds.width,
-                       height: ceil(bounds.height * 0.32))
-    let scale = min(1, 960 / bounds.width)
-    let cropped = source.cropped(to: strip).transformed(
-      by: CGAffineTransform(scaleX: scale, y: scale)
-    )
+    let unit = bounds.height * 0.32
+    let low = floor(unit * CGFloat(bottom))
+    let high = ceil(unit * CGFloat(top))
+    let fallback = centered ? (1 - fallbackWidth) / 2 : 0
+    let inset = floor(bounds.width * CGFloat(window?.left ?? fallback))
+    let end = ceil(bounds.width * CGFloat(window?.right ?? (1 - fallback)))
+    let strip = CGRect(x: bounds.minX + inset, y: bounds.minY + low,
+                       width: end - inset, height: high - low)
+    var band = source.cropped(to: strip)
+    if pass == .white {
+      // Preserve white strokes while suppressing colored taskbar icons.
+      // In linear RGB, map approximately sRGB 140...240 to black...white.
+      let density = window?.density ?? 0.25
+      // Lift the black point only for overlapping text. Keep the
+      // original color pass independent as a second reading.
+      let gain: CGFloat = suppressIcons ? 2.7 : (isolate ? 2.05 : (density > 0.38 ? 1.85 : 1.65))
+      let base: CGFloat = density < 0.16 ? -0.32 : (density > 0.38 ? -0.65 : -0.43)
+      let bias: CGFloat = suppressIcons ? -1.62 : (isolate ? -0.94 : base)
+      band = band.applyingFilter("CIMinimumComponent")
+        .applyingFilter("CIColorMatrix", parameters: [
+          "inputRVector": CIVector(x: gain, y: 0, z: 0, w: 0),
+          "inputGVector": CIVector(x: 0, y: gain, z: 0, w: 0),
+          "inputBVector": CIVector(x: 0, y: 0, z: gain, w: 0),
+          "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0)
+        ])
+    }
+    // Keep 720p glyphs intact. A tracked strip is cheaper than a wide
+    // survey, so preserve more detail there on higher-resolution sources.
+    let widthLimit: CGFloat = strip.height <= bounds.height * 0.25 ? 1440 : 1280
+    let normalScale = bounds.width < 960 ? min(1.5, 960 / bounds.width)
+                                         : min(1, widthLimit / bounds.width)
+    // Target ~36 px glyphs from the learned row height. Cap width and
+    // output pixel count even for a very narrow crop on a large source.
+    var scale: CGFloat
+    if window != nil {
+      let glyph = max(1, strip.height / 1.8)
+      let target = min(3, max(1, (144 / glyph).rounded() / 4))
+      scale = min(target, 1728 / strip.width, sqrt(240000 / (strip.width * strip.height)))
+    } else {
+      scale = pass != .normal ? min(2, 1728 / bounds.width) : normalScale
+    }
+    // Only change the verification pass. When both views would sample
+    // almost identical pixels, use a smaller or less downsampled view.
+    if let reference = referenceScale.map({ CGFloat($0) }),
+       abs(scale - reference) < reference * 0.15 {
+      let limit = min(1728 / strip.width, sqrt(240000 / (strip.width * strip.height)))
+      if reference >= 1.4 {
+        scale = max(1, reference * 0.75)
+      } else if limit >= reference * 1.2 {
+        scale = min(limit, reference * 1.35)
+      }
+    }
+    var cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+    // Sharpen only the enlarged verification strip, leaving normal OCR intact.
+    if (verify || window != nil) && scale > 1.15 {
+      cropped = cropped.applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": sharpness ?? (scale > 2.2 ? 0.45 : 0.35)])
+    }
     guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
     else { return [] }
 
     let request = VNRecognizeTextRequest()
     request.recognitionLevel = .accurate
     request.recognitionLanguages = ["zh-Hans", "zh-Hant", "en-US"]
-    request.usesLanguageCorrection = false
-    request.minimumTextHeight = 0.045
+    request.usesLanguageCorrection = verify
+    request.minimumTextHeight = .init(0.045 * unit / strip.height)
     do {
       try VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
-    } catch { return [] }
+    } catch {
+      return []
+    }
     // Vision can split English names out of a Chinese sentence. Reassemble
     // adjacent fragments on the same baseline before checking centering.
-    var rows: [[(box: CGRect, text: String)]] = []
+    var rows: [[(box: CGRect, text: String, confidence: Float, choices: [String])]] = []
     let observations = (request.results ?? []).sorted {
       $0.boundingBox.midY > $1.boundingBox.midY
     }
     for observation in observations {
-      let box = observation.boundingBox
-      guard box.height < 0.48, let candidate = observation.topCandidates(1).first,
-            candidate.confidence >= 0.45 else { continue }
+      // Keep watermark thresholds and tracking in fixed video coordinates.
+      let raw = observation.boundingBox
+      // Reproject both axes before joining fragments and comparing strokes.
+      let box = CGRect(x: (inset + raw.minX * strip.width) / bounds.width,
+                       y: (low + raw.minY * strip.height) / unit,
+                       width: raw.width * strip.width / bounds.width,
+                       height: raw.height * strip.height / unit)
+      guard box.height < 0.48 else { continue }
+      let readings = observation.topCandidates((0.07...0.19).contains(box.height) ? 3 : 1)
+      guard let candidate = readings.first else { continue }
+      // A quote or ellipsis can lower confidence for the whole observation.
+      // Only a focused retry may offer a weak candidate for cross-frame voting.
+      if candidate.confidence < 0.45 {
+        guard centered, candidate.confidence >= 0.2,
+              candidate.string.unicodeScalars.filter({ (0x3400...0x9FFF).contains($0.value) }).count >= 3
+        else {
+          continue
+        }
+      }
       // A tiny corner credit can share the English subtitle baseline.
       // Remove it before joining fragments, while its own bounds are known.
       let atEdge = box.maxX <= 0.18 || box.minX >= 0.82
       if atEdge && box.midY < 0.40 && box.height <= 0.095 { continue }
+      let choices = readings.dropFirst().filter {
+        $0.confidence >= 0.40 && $0.confidence >= candidate.confidence - 0.18
+      }.map { $0.string }
       if let index = rows.firstIndex(where: { row in
         guard let anchor = row.first?.box else { return false }
         return abs(anchor.midY - box.midY) < min(anchor.height, box.height) * 0.45
       }) {
-        rows[index].append((box, candidate.string))
+        rows[index].append((box, candidate.string, candidate.confidence, choices))
       } else {
-        rows.append([(box, candidate.string)])
+        rows.append([(box, candidate.string, candidate.confidence, choices)])
       }
     }
     var lines: [[String: Any]] = []
-    func addLine(_ span: CGRect, _ words: [String]) {
+    func addLine(_ span: CGRect, _ words: [String], _ confidence: Float, _ options: [[String]]) {
       guard !span.isNull, abs(span.midX - 0.5) <= 0.20 else { return }
-      lines.append(["text": words.joined(separator: " "),
+      // Never promote the middle of a long line cut off by the crop.
+      if centered {
+        let margin = strip.width * 0.04
+        let center = (inset + end) / (2 * bounds.width)
+        guard span.minX > (inset + margin) / bounds.width,
+              span.maxX < (end - margin) / bounds.width,
+              abs(span.midX - center) < 0.065 else { return }
+      }
+      // Vary only one fragment. Do not synthesize combinations of guesses.
+      var choices: [String] = []
+      for i in options.indices where choices.count < 6 {
+        for option in options[i] where choices.count < 6 {
+          var copy = words
+          copy[i] = option
+          choices.append(copy.joined(separator: " "))
+        }
+      }
+      lines.append(["scale": Double(scale), "choices": choices, "text": words.joined(separator: " "), "pass": pass.rawValue,
+                    "centered": centered, "isolated": isolate,
+                    "confidence": Double(confidence),
+                    "left": Double(span.minX), "right": Double(span.maxX),
                     "y": Double(span.midY), "height": Double(span.height)])
     }
     for row in rows {
       var span = CGRect.null
       var words: [String] = []
+      var options: [[String]] = []
+      var confidence: Float = 1
+      let tallest = row.map { $0.box.height }.max() ?? 0
       for part in row.sorted(by: { $0.box.minX < $1.box.minX }) {
+        // Drop tiny console fragments before joining a mixed-language row.
+        // Keep paths rendered at the same size as the dialogue.
+        if part.box.height < tallest * 0.68,
+           part.text.range(of: #"\b[A-Za-z]\s*[:：]\s*[\\/＼]"#,
+                           options: .regularExpression) != nil { continue }
         if !span.isNull && part.box.minX - span.maxX > 0.08 {
-          addLine(span, words)
+          addLine(span, words, confidence, options)
           span = .null
           words.removeAll()
+          options.removeAll()
+          confidence = 1
         }
         span = span.union(part.box)
         words.append(part.text)
+        options.append(part.choices)
+        confidence = min(confidence, part.confidence)
       }
-      addLine(span, words)
+      addLine(span, words, confidence, options)
     }
     return lines
   }
@@ -736,6 +1119,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   private let channel: FlutterMethodChannel
   private let synthesizer = AVSpeechSynthesizer()
   private var pendingSpeech = Set<ObjectIdentifier>()
+  private var waitingReply: (text: String, rate: Float, expires: TimeInterval)?
   private lazy var captionVoice = AVSpeechSynthesisVoice(language: "zh-CN")
   private var voiceOverQuietUntil: TimeInterval = 0
 
@@ -749,25 +1133,55 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
       switch call.method {
       case "recognize":
         guard UIApplication.shared.applicationState == .active,
-              let textureID = (call.arguments as? NSNumber)?.int64Value
+              let args = call.arguments as? [String: Any],
+              let textureID = (args["id"] as? NSNumber)?.int64Value,
+              let bottom = (args["bottom"] as? NSNumber)?.doubleValue,
+              let top = (args["top"] as? NSNumber)?.doubleValue,
+              let retryLow = (args["retryLow"] as? NSNumber)?.doubleValue,
+              let retryHigh = (args["retryHigh"] as? NSNumber)?.doubleValue,
+              let first = CaptionVision.Pass(rawValue: args["first"] as? String ?? ""),
+              let second = CaptionVision.Pass(rawValue: args["second"] as? String ?? ""),
+              retryLow >= 0, retryHigh <= 1.3, (0.08...0.45).contains(retryHigh - retryLow),
+              bottom >= 0, top <= 1.3, top - bottom >= 0.3
         else { result(nil); return }
+        let previous = args["previous"] as? String
+        let learned = args["learned"] as? Bool ?? false
+        let probe = (args["probe"] as? FlutterStandardTypedData)?.data
+        let focusWidth = (args["focusWidth"] as? NSNumber)?.doubleValue ?? 0
         PipPlugin.nextCaptionFrame(textureID) { frame in
           guard let frame, UIApplication.shared.applicationState == .active else {
             result(nil)
             return
           }
           CaptionVision.queue.async {
-            let lines = autoreleasepool { CaptionVision.lines(frame) }
+            let lines = autoreleasepool {
+              CaptionVision.lines(frame, bottom: bottom, top: top,
+                                  retryLow: retryLow, retryHigh: retryHigh,
+                                  first: first, second: second, previous: previous,
+                                  learned: learned, focusWidth: focusWidth, probe: probe)
+            }
             DispatchQueue.main.async { result(lines) }
           }
         }
       case "speak":
         if let args = call.arguments as? [String: Any], let text = args["text"] as? String {
+          let ocr = args["ocr"] as? Bool ?? false
+          if ocr && UIAccessibility.isVoiceOverRunning &&
+              ProcessInfo.processInfo.systemUptime < self.voiceOverQuietUntil {
+            result("focus")
+            return
+          }
+          let waiting = ocr && (args["append"] as? Bool ?? false) && self.pendingSpeech.count >= 2
           self.speak(
             text,
             append: args["append"] as? Bool ?? false,
+            ocr: ocr,
             ratePercent: (args["ratePercent"] as? NSNumber)?.floatValue ?? 150
           )
+          if ocr {
+            result(waiting ? "waiting" : "submitted")
+            return
+          }
         }
         result(nil)
       case "stop":
@@ -799,20 +1213,31 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   }
 
   private func halt() {
+    waitingReply = nil
     pendingSpeech.removeAll()
     synthesizer.stopSpeaking(at: .immediate)
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
-    pendingSpeech.remove(ObjectIdentifier(utterance))
+    guard pendingSpeech.remove(ObjectIdentifier(utterance)) != nil,
+          let reply = waitingReply else { return }
+    waitingReply = nil
+    if ProcessInfo.processInfo.systemUptime <= reply.expires {
+      speak(reply.text, append: true, ocr: true, ratePercent: reply.rate)
+    }
   }
 
   func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didCancel utterance: AVSpeechUtterance) {
     pendingSpeech.remove(ObjectIdentifier(utterance))
   }
 
-  private func speak(_ text: String, append: Bool, ratePercent: Float) {
-    // Allow one continuation behind the current phrase, never an unbounded queue.
+  private func speak(_ text: String, append: Bool, ocr: Bool, ratePercent: Float) {
+    // Keep only the latest rapid reply outside the synthesizer. A seek,
+    // focus change, pause or replacement clears it along with spoken audio.
+    if ocr && append && pendingSpeech.count >= 2 {
+      waitingReply = (text, ratePercent, ProcessInfo.processInfo.systemUptime + 1.2)
+      return
+    }
     if !append || pendingSpeech.count >= 2 { halt() }
     guard UIApplication.shared.applicationState == .active,
           !text.isEmpty,

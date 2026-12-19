@@ -11,8 +11,10 @@ final class CcSpeechCue {
   static List<CcSpeechCue> fromBilibili(
     List<dynamic> body, {
     bool chineseOnly = false,
+    bool preferChinese = false,
   }) {
     final cues = <CcSpeechCue>[];
+    final english = <CcSpeechCue>[];
     for (final entry in body) {
       if (entry is! Map) continue;
       final start = entry['from'];
@@ -29,16 +31,53 @@ final class CcSpeechCue {
       }
       final startMs = (start * 1000).round();
       final endMs = (end * 1000).round();
-      final printable = chineseOnly
-          ? ChineseCaption.extract(text)
+      if (startMs >= endMs) continue;
+      final printable = chineseOnly || preferChinese
+          ? ChineseCaption.extract(text.replaceAll(_lineBreak, '\n'))
           : text.replaceAll(RegExp(r'\s+'), ' ').trim();
-      if (startMs < endMs && printable.isNotEmpty) {
+      if (printable.isNotEmpty) {
         cues.add(CcSpeechCue(startMs, endMs, printable));
+      } else if (preferChinese && !chineseOnly) {
+        final line = ChineseCaption.english(text.replaceAll(_lineBreak, ' '));
+        if (line.isNotEmpty) english.add(CcSpeechCue(startMs, endMs, line));
       }
     }
     cues.sort((a, b) => a.startMs.compareTo(b.startMs));
+    // Do not let a wholly English track displace Chinese OCR. Some bilingual
+    // tracks encode the translation separately with slightly different times.
+    if (cues.isEmpty || english.isEmpty) return cues;
+    english.sort((a, b) => a.startMs.compareTo(b.startMs));
+    var index = 0;
+    final extra = <CcSpeechCue>[];
+    for (final line in english) {
+      while (index < cues.length && cues[index].endMs <= line.startMs) {
+        index++;
+      }
+      var start = line.startMs;
+      var end = line.endMs;
+      // Trim minor boundary jitter, suppress parallel translations entirely.
+      final tolerance = ((end - start) ~/ 4).clamp(0, 150);
+      for (var i = index; i < cues.length && cues[i].startMs < end; i++) {
+        final cn = cues[i];
+        if (cn.endMs <= start) continue;
+        if (cn.endMs <= line.startMs + tolerance) {
+          start = cn.endMs;
+        } else if (cn.startMs >= line.endMs - tolerance) {
+          end = cn.startMs;
+        } else {
+          end = start;
+          break;
+        }
+      }
+      if (start < end) extra.add(CcSpeechCue(start, end, line.text));
+    }
+    cues
+      ..addAll(extra)
+      ..sort((a, b) => a.startMs.compareTo(b.startMs));
     return cues;
   }
+
+  static final _lineBreak = RegExp(r'<br\s*/?>|\\[Nn]', caseSensitive: false);
 }
 
 /// Keeps speech synchronized without building an utterance backlog.
@@ -48,7 +87,7 @@ final class CcSpeechTimeline {
   final void Function(String, String) speak;
   final void Function() stop;
   final void Function(String)? append;
-  final _history = CaptionHistory();
+  final _history = CaptionHistory(englishFallback: true);
 
   List<CcSpeechCue> _cues = const [];
   List<int> _endHighWater = const [];

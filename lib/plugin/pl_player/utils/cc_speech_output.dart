@@ -11,6 +11,26 @@ abstract final class CcSpeechOutput {
         'ratePercent': ratePercent,
       });
 
+  static Future<String> speakOcr(
+    String text,
+    int ratePercent,
+    bool append,
+  ) async {
+    try {
+      return await _channel.invokeMethod<String>('speak', {
+            'text': text,
+            'append': append,
+            'ocr': true,
+            'ratePercent': ratePercent,
+          }) ??
+          'unknown';
+    } on PlatformException {
+      return 'error';
+    } on MissingPluginException {
+      return 'unavailable';
+    }
+  }
+
   static Future<void> stop() => _invoke('stop', null);
 
   static Future<void> _invoke(String method, Object? arguments) async {
