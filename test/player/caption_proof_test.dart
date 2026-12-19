@@ -4,6 +4,49 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('live game overlays collapse to the same words before voting', () {
+    for (final (raw, clean) in [
+      ('wk看啊，游戏一开始，', '看啊，游戏一开始，'),
+      ('Choose agre先给你业张地图', '先给你一张地图'),
+      ('Chooseagre 先給你業張地圖', '先給你一張地圖'),
+      ('「nsi上来就打三头狼？Wi-cky', '上来就打三头狼？'),
+      ('Choosea去问号碰碰运气？', '去问号碰碰运气？'),
+      ('“狂怒回旋”“旋风冲锋龙凤卷风”', '“狂怒回旋”“旋风冲锋龙卷风”'),
+      ('你到底想做不啥？', '你到底想做个啥？'),
+      ('Tharia：我和 Lauren', 'Thariq：我和 Lauren'),
+      ('Tharig: 我刚才旁听了一会', 'Thariq: 我刚才旁听了一会'),
+    ]) {
+      expect(CaptionProof.clean(raw), clean);
+      expect(CaptionProof.clean(clean), clean);
+    }
+  });
+  test('a map caption followed by contaminated frames speaks once', () {
+    final d = CaptionDecision();
+    final heard = <String>[];
+    for (final raw in ['先给你一张地图', 'Choose agre先给你业张地图', '先给你一张地图']) {
+      final ready = d.observe(CaptionProof.clean(raw), .94);
+      if (ready != null) heard.add(ready);
+    }
+    expect(d.flush(), null);
+    expect(heard, ['先给你一张地图']);
+  });
+  test('keep real dialogue, negation and mixed-language UI', () {
+    for (final s in [
+      '我是哪边？Moonveil？',
+      '你到底想不想做？',
+      'Tharia：我和 Alex',
+      'Choose a game',
+      'wk今天開始',
+      'Tharig：另一個問題',
+      '给我把 CPU 干化了',
+      '米',
+      '我和 Lauren 玩 GTA 6',
+      '先给你十张地图',
+      '你到底想做不一样的事吗？',
+    ]) {
+      expect(CaptionProof.clean(s), s);
+    }
+  });
   test("trained pair scores generalize beyond the manual phrases", () {
     for (final (a, b) in [("己經", "已經"), ("時問", "時間"), ("问提", "问题")]) {
       expect(CaptionProof.advantage(a, b) > 0, true);

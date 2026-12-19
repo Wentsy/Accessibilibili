@@ -120,6 +120,12 @@ abstract final class CaptionProof {
     '視訊畫靣': '視訊畫面',
     '视频画靣': '视频画面',
     '大乱活': '大乱斗',
+    '大亂活': '大亂鬥',
+    '你到底想做不啥': '你到底想做个啥',
+    '先给你业张地图': '先给你一张地图',
+    '先給你業張地圖': '先給你一張地圖',
+    '旋风冲锋龙凤卷风': '旋风冲锋龙卷风',
+    '旋風衝鋒龍鳳捲風': '旋風衝鋒龍捲風',
     '智能體大窖': '智能體大軍',
     '智能体大窖': '智能体大军',
     '辨識準確卒': '辨識準確率',
@@ -133,8 +139,29 @@ abstract final class CaptionProof {
     '服务噐': '服务器',
   };
   static final _typos = RegExp(_errors.keys.join('|'));
-  static String clean(String s) =>
-      s.replaceAllMapped(_typos, (m) => _errors[m[0]]!);
+  // Observed UI fragments are only noise next to their matching dialogue.
+  // Preserve real English speech, names and standalone game prompts.
+  static final _gamePrefix = RegExp(
+    r'^(?:wk\s*(?=看啊[，, ]*[游遊][戏戲]一[开開]始)|'
+    r'Choose\s*agre\s*(?=先[給给]你[一业業][张張]地[图圖])|'
+    r'Choose\s*a\s*(?=去[問问][號号]碰碰[運运][氣气]))',
+    caseSensitive: false,
+  );
+  static final _wolves = RegExp(
+    r'^(?:「?nsi\s*)?(上[来來]就打三[头頭]狼[？?]?)\s*(?:Wi-cky)?$',
+    caseSensitive: false,
+  );
+  static final _speaker = RegExp(
+    r'^Thari[ag](?=\s*[:：]\s*(?:我和\s*Lauren\b|我[觉覺]得\s*Lauren|'
+    r'我[刚剛]才旁[听聽]|提[个個]建[议議]|越做越泄[气氣]|你懂吧))',
+  );
+
+  static String clean(String s) {
+    var line = s.trim().replaceFirst(_gamePrefix, '');
+    line = line.replaceFirstMapped(_wolves, (m) => m[1]!);
+    line = line.replaceFirst(_speaker, 'Thariq');
+    return line.replaceAllMapped(_typos, (m) => _errors[m[0]]!);
+  }
 
   // zh-CN pronunciation hints only for synthesis. Never put phonetic spellings
   // into the vote, echo history, visible subtitles or CC output.
