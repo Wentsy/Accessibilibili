@@ -81,9 +81,27 @@ abstract final class CaptionProof {
 
   // Stroke neighbors at subtitle scale. Outside strong phrase contexts
   // require a second complete observation. Never replace a digit or quantity.
+  // Require an actual 配合 hypothesis and a clear verb context.
+  static final _cooperate = RegExp(
+    r'(?:互相|相互|默契|密切|全力|積極|积极|請|请|需要你|需要大家|謝謝|谢谢|感謝|感谢)配合(?:一下|我|你|他|她|它|得|好|[啊呀了吧呢，。！？,.!? ]|$)',
+  );
   static bool _supports(String observed, String alternative, int i) {
     final glyph = observed[i];
     switch (alternative[i]) {
+      case '合':
+        if (i < 1 ||
+            observed[i - 1] != '配' ||
+            (i >= 2 && '分搭匹支调調适適装裝选選'.contains(observed[i - 2])) ||
+            !'台含舍谷各'.contains(glyph))
+          return false;
+        return _cooperate
+            .allMatches(alternative)
+            .any(
+              (m) =>
+                  m.start <= i &&
+                  m.end > i &&
+                  alternative.indexOf('配合', m.start) == i - 1,
+            );
       case '西':
         return glyph == '酉' &&
             i > 0 &&
@@ -296,6 +314,7 @@ abstract final class CaptionProof {
     '角色': '决色',
     '主角': '主决',
     '配角': '配决',
+    '配合': '配盒',
     '長大成人': '掌大成人',
     '长大成人': '掌大成人',
     '還款': '环款',
@@ -304,42 +323,45 @@ abstract final class CaptionProof {
     '归还': '归环',
   };
   static final _sounds = RegExp(_readings.keys.join('|'));
-  static String pronunciation(String text) =>
-      text.replaceAllMapped(_sounds, (m) {
-        final word = m[0]!;
-        final before = m.start == 0 ? '' : text[m.start - 1];
-        final after = m.end == text.length ? '' : text[m.end];
-        if ((word.startsWith('重') &&
-                const {
-                  '尊',
-                  '著',
-                  '注',
-                  '看',
-                  '嚴',
-                  '严',
-                  '慎',
-                  '體',
-                  '体',
-                  '鄭',
-                  '郑',
-                  '加',
-                }.contains(before)) ||
-            (word.endsWith('角') && const {'度', '落', '形'}.contains(after)) ||
-            (word == '角色' && before == '三') ||
-            ((word == '行業' || word == '行业') &&
-                const {
-                  '執',
-                  '执',
-                  '進',
-                  '进',
-                  '運',
-                  '运',
-                  '發',
-                  '发',
-                  '銀',
-                  '银',
-                }.contains(before)))
-          return word;
-        return _readings[word]!;
-      });
+  static String pronunciation(String text) => text.replaceAllMapped(_sounds, (
+    m,
+  ) {
+    final word = m[0]!;
+    final before = m.start == 0 ? '' : text[m.start - 1];
+    final after = m.end == text.length ? '' : text[m.end];
+    if (word == '配合' && before.isNotEmpty && '分搭匹支调調适適装裝选選'.contains(before))
+      return word;
+    if ((word.startsWith('重') &&
+            const {
+              '尊',
+              '著',
+              '注',
+              '看',
+              '嚴',
+              '严',
+              '慎',
+              '體',
+              '体',
+              '鄭',
+              '郑',
+              '加',
+            }.contains(before)) ||
+        (word.endsWith('角') && const {'度', '落', '形'}.contains(after)) ||
+        (word == '角色' && before == '三') ||
+        ((word == '行業' || word == '行业') &&
+            const {
+              '執',
+              '执',
+              '進',
+              '进',
+              '運',
+              '运',
+              '發',
+              '发',
+              '銀',
+              '银',
+            }.contains(before)))
+      return word;
+    return _readings[word]!;
+  });
 }

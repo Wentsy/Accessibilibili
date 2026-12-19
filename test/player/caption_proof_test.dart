@@ -4,6 +4,21 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('use verb context and independent OCR support for 配合', () {
+    for (final other in ['请配台一下', '请配各一下', '请配含一下']) {
+      expect(CaptionProof.choose(other, .94, '请配合一下', .90, other), '请配合一下');
+      expect(CaptionProof.clean(other), other);
+    }
+    expect(CaptionProof.pronunciation('謝謝配合'), '謝謝配盒');
+    expect(CaptionProof.clean('謝謝配合'), '謝謝配合');
+    for (final text in ['分配各項任務', '搭配各種工具', '分配合格的人員', '按需分配各组']) {
+      expect(CaptionProof.clean(text), text);
+      expect(CaptionProof.pronunciation(text), text);
+      expect(CaptionProof.advantage(text, text.replaceFirst('配各', '配合')), 0);
+    }
+    expect(CaptionProof.advantage('请配角一下', '请配合一下'), 0);
+  });
+
   test('restaurant OCR variants vote for a single reading', () {
     final d = CaptionDecision();
     final heard = <String>[];
