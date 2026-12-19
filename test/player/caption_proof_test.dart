@@ -4,6 +4,110 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a returning full line does not repeat just its suffix', () {
+    final e = CaptionEcho();
+    const whole = '给我调二十个智能体过来';
+    expect(e.filter(whole, 100, continuation: false), whole);
+    expect(e.filter('智能体过来', 800, continuation: true, expanded: whole), null);
+    expect(
+      e.filter('智能体过来', 900, continuation: true, expanded: '给我调三十个智能体过来'),
+      '智能体过来',
+    );
+    expect(
+      e.filter('好吧', 1000, continuation: true, expanded: '给我调二十个智能体过来好吧'),
+      '好吧',
+    );
+  });
+  test('short clipped tails are distinct from a change in meaning', () {
+    final e = CaptionEcho();
+    String? say(String s, int t) => e.filter(s, t, continuation: false);
+    say('其实还行啊', 0);
+    expect(say('实还行啊', 600), null);
+    e.reset();
+    say('不需要再试', 0);
+    expect(say('需要再试', 600), '需要再试');
+    e.reset();
+    say('认真考虑一下', 0);
+    e.newTurn(450);
+    expect(say('考虑一下', 700), '考虑一下');
+  });
+  test('BV1V5UczYEG8: 25:00 through 25:34, simulated alternate frames', () {
+    final e = CaptionEcho();
+    for (final (ms, raw, caption) in [
+      (0, '我没让你于的事，多于点', '我没让你干的事，多干点'),
+      (7000, '“净瞎编些我们没问的东有”', '“净瞎编些我们没问的东西”'),
+      (9000, '我就要你编，能编多离谱编多离谱', '我就要你编，能编多离谱编多离谱'),
+      (12000, 'Search 给我打开脑洞！', '给我打开脑洞！'),
+      (23000, '新概念，新东有，放手去于！', '新概念，新东西，放手去干！'),
+      (29000, '好好珍惜，因为于完你就被炒了', '好好珍惜，因为干完你就被炒了'),
+      (32000, '兄弟们，这游戏可不能字死啊', '兄弟们，这游戏可不能白死啊'),
+    ]) {
+      expect(
+        e.filter(CaptionProof.clean(raw), ms, continuation: false),
+        caption,
+      );
+      expect(e.filter(caption, ms + 500, continuation: false), null);
+      if (ms == 0) expect(e.filter('多干点', ms + 820, continuation: false), null);
+    }
+    expect(CaptionProof.clean('Google Search 可以用'), 'Google Search 可以用');
+    expect(CaptionProof.choose('房東有事', .91, '房東西事', .90, '房東有事'), '房東有事');
+  });
+
+  test('action and noun confusions normalize before the first vote', () {
+    for (final (raw, expected) in [
+      ('我没让你于的是多于点', '我没让你干的是多干点'),
+      ('我沒讓你於的，是多於一點', '我沒讓你干的，是多干一點'),
+      ('你多于点活', '你多干点活'),
+      ('他不能字死啊', '他不能白死啊'),
+      ('又自死了', '又白死了'),
+      ('这东有真好', '这东西真好'),
+      ('什麼東有？', '什麼東西？'),
+      ('拿个东有', '拿个东西'),
+    ]) {
+      expect(CaptionProof.clean(raw), expected);
+      expect(CaptionProof.clean(expected), expected);
+    }
+  });
+  test('avoid blindly changing place names, quantities or normal words', () {
+    for (final text in [
+      '山东有很多人',
+      '房東有事',
+      '股東有意見',
+      '多于三次',
+      '多於點數',
+      '我沒讓你於明天離開',
+      '把名字寫好',
+      '文字死板',
+      '数字死机',
+      '魚和乾糧',
+      '有東有西',
+    ]) {
+      expect(CaptionProof.clean(text), text);
+    }
+    expect(CaptionProof.choose('這是啥東右', .9, '這是啥東西', .87, '這是啥東右'), '這是啥東西');
+    expect(CaptionProof.choose('他字死了', .88, '他白死了', .89, '他字死了'), '他白死了');
+  });
+  test('brief corrections after an OCR gap are silent within one turn', () {
+    final e = CaptionEcho();
+    String? say(String s, int t) =>
+        e.filter(CaptionProof.clean(s), t, continuation: false);
+    expect(say('多于点', 50), '多干点');
+    expect(say('多干点', 650), null);
+    e.newTurn(700);
+    expect(say('多干点', 830), '多干点');
+    expect(say('Tom：白死', 1000), 'Tom：白死');
+    expect(say('Jane：白死', 1200), 'Jane：白死');
+    expect(say('对', 1400), '对');
+    expect(say('对', 1550), '对');
+  });
+  test('reflow plus one recognition error keeps a single reading', () {
+    final e = CaptionEcho();
+    String? say(String s, int t) => e.filter(s, t, continuation: false);
+    expect(say('現在開始介紹新功能', 0), '現在開始介紹新功能');
+    expect(say('現在開始。介紹新工能', 550), null);
+    expect(say('現在開始。介紹新功能2', 900), '現在開始。介紹新功能2');
+  });
+
   test('correct the spoken live OCR sample even with no second candidate', () {
     expect(CaptionProof.clean('你得在这告诉我它在于活啊'), '你得在这告诉我它在干活啊');
     expect(CaptionProof.clean('他們正在於活呢'), '他們正在干活呢');

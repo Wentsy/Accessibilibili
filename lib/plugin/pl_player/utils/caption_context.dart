@@ -29,6 +29,28 @@ final class CaptionEcho {
     String? expanded,
   }) {
     _recent.removeWhere((entry) => now - entry.time > 4000);
+    // After one unreadable frame history can emit the tail of a caption
+    // as a continuation. Compare its full source before speaking that tail.
+    if (continuation && expanded != null) {
+      final whole = CaptionDecision.dialogue(expanded);
+      final key = whole.toLowerCase().replaceAll(_noise, '');
+      final label = expanded
+          .substring(0, expanded.length - whole.length)
+          .toLowerCase()
+          .replaceAll(_noise, '');
+      if (key.length >= 6 &&
+          _recent.any(
+            (e) =>
+                e.time > _turnStart &&
+                now - e.time <= 1800 &&
+                e.speaker == label &&
+                (e.body == key ||
+                    (e.body.length == key.length &&
+                        CaptionHistory.ocrVariant(e.body, key))),
+          )) {
+        return null;
+      }
+    }
     final result = <String>[];
     final lines = text.split('。').where((s) => s.trim().isNotEmpty).toList();
     // A line break may move on every pass. Remember both layouts.
@@ -37,7 +59,19 @@ final class CaptionEcho {
         lines.length > 1 &&
         joined.length >= 6 &&
         lines.every((s) => CaptionDecision.dialogue(s) == s);
-    if (wrapped && _recent.any((e) => e.body == joined && e.speaker.isEmpty)) {
+    // A second recognition can split the same caption at a new line break.
+    // Check the complete utterance before treating each piece as new speech.
+    if (wrapped &&
+        _recent.any(
+          (e) =>
+              e.speaker.isEmpty &&
+              (e.body == joined ||
+                  (!continuation &&
+                      e.time > _turnStart &&
+                      now - e.time <= 1500 &&
+                      joined.length == e.body.length &&
+                      CaptionHistory.ocrVariant(e.body, joined))),
+        )) {
       return null;
     }
     for (final line in lines) {
@@ -48,6 +82,29 @@ final class CaptionEcho {
           .replaceAll(_noise, '');
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
       final long = body.length >= 4;
+      // A short corrected phrase can reappear after a blank or layout reset.
+      // Do not extend this to ordinary replies or to a new dialogue turn.
+      final brief = const {
+        '白死',
+        '白死了',
+        '白死啊',
+        '新东西',
+        '新東西',
+        '东西',
+        '東西',
+        '多干点',
+        '多干點',
+      }.contains(body);
+      if (brief &&
+          !continuation &&
+          _recent.any(
+            (e) =>
+                (e.body == body || e.body.endsWith(body)) &&
+                e.time > _turnStart &&
+                now - e.time <= 950 &&
+                e.speaker == speaker,
+          ))
+        continue;
       final duplicate =
           long &&
           _recent.any(
@@ -70,18 +127,21 @@ final class CaptionEcho {
                                 CaptionProof.advantage(e.body, body).abs() >=
                                     2))) ||
                     (e.time > _turnStart &&
-                        body.length >= 6 &&
                         !continuation &&
-                        now - e.time <= 2200 &&
+                        (body.length >= 6
+                            ? now - e.time <= 2200
+                            : now - e.time <= 1100 &&
+                                  (e.body.endsWith(body) ||
+                                      e.body.startsWith(body))) &&
                         e.body.length > body.length &&
                         e.body.contains(body) &&
                         body.length * 2 >= e.body.length &&
                         !_meaning.hasMatch(e.body.replaceFirst(body, '')) &&
-                        !RegExp(r'[a-z]').hasMatch(e.body))),
+                        !_latin.hasMatch(e.body))),
           );
       if (duplicate) continue;
       result.add(line);
-      if (long) _recent.add((body: body, speaker: speaker, time: now));
+      if (long || brief) _recent.add((body: body, speaker: speaker, time: now));
     }
     // History emits only the new suffix of a running line. Also remember
     // the complete caption so its return after an OCR gap is silent.
@@ -100,7 +160,8 @@ final class CaptionEcho {
     return result.isEmpty ? null : result.join('。');
   }
 
-  static final _meaning = RegExp(r'[0-9０-９不沒没無无未非別别一二三四五六七八九十]');
+  static final _latin = RegExp(r'[a-zａ-ｚ]');
+  static final _meaning = RegExp(r'[0-9０-９不沒没無无未非別别零〇一二两兩三四五六七八九十百千万萬亿億]');
 }
 
 /// A logo stays put while nearby dialogue changes. Track upper and lower

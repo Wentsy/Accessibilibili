@@ -70,15 +70,25 @@ abstract final class CaptionProof {
     return score;
   }
 
-  // Positive means b has stronger support. Compare neighbors in the original
-  // string so punctuation and speaker boundaries cannot create new words.
+  static final _lookalike = RegExp(
+    r'(?<![山房股京廣广浦中])(?:[东東][有右酉])|(?<![文数數名])[字自]死',
+  );
+  static String _candidateKey(String text) => text.replaceAllMapped(
+    _lookalike,
+    (m) => m[0]!.endsWith('死') ? '白死' : '${m[0]![0]}西',
+  );
+
+  // Positive means b has stronger support.
   static int advantage(String a, String b) {
     if (a.length < 2 || a.length != b.length || a.length > 120 || a == b)
       return 0;
     for (var i = 0; i < a.length; i++) {
       if (a[i] == b[i]) continue;
-      if (a.substring(i + 1) != b.substring(i + 1) ||
-          !captionConfusions.any((g) => g.contains(a[i]) && g.contains(b[i])))
+      if (a.substring(i + 1) != b.substring(i + 1)) return 0;
+      // Outside a known context require the complete alternative from OCR.
+      if (_candidateKey(a) == b) return 3;
+      if (_candidateKey(b) == a) return -3;
+      if (!captionConfusions.any((g) => g.contains(a[i]) && g.contains(b[i])))
         return 0;
       final first = _context(a, i), second = _context(b, i);
       // If both are known words, let Vision or the next frame decide.
@@ -161,13 +171,47 @@ abstract final class CaptionProof {
   static final _working = RegExp(
     r'([你我他她它][们們]?(?:正)?在)\s*[于於乾幹干]\s*活(?=[啊呀呢吗嗎吧嘛了着著儿兒，。！？、,.!?\s]|$)',
   );
+  // Restrict homophone fixes to an action or noun slot. In particular,
+  // do not rewrite 多于, 于/於 in general, or place names ending in 東.
+  static final _workGlyph = RegExp(r'[于於乾幹]');
+  static final _doWork = RegExp(r'(多)\s*[于於乾幹](?=\s*一?[点點](?![數数擊击陣阵]))');
+  static final _asked = RegExp(
+    r'((?:[没沒]有?|不是)[让讓叫]你[们們]?)\s*[于於乾幹干](?=一?[点點]|的|[啊呢吧呀，。！？、,.!?\s]|$)',
+  );
+  static final _taskbar = RegExp(
+    r'^(?:Search|ENG US)\s+(?=[“「]?[\u3400-\u9fff]{5})|(?<=[\u3400-\u9fff])\s+(?:Search|ENG US)$',
+  );
+  static final _letWork = RegExp(
+    r'((?:放手|放心|放开手|放開手)去|因[为為](?=[于於乾幹]完你))\s*[于於乾幹](?=完|[!！。]|$)',
+  );
+  static final _thing = RegExp(
+    r'(^|[这這个個那啥些种種件堆买買吃找拿抢搶丢丟捡撿新]|[問问]的|什么|什麼|一点|一點)\s*([东東])\s*[有右酉](?=[啊呢吧呀吗嗎嘛了的都真很也就，。！？、,.!?」”"\s]|$)',
+  );
+  static final _inVain = RegExp(
+    r'(^|[没沒别別又就算都才]|不能|不要|白白)\s*[字自]\s*死(?=[啊呢吧呀吗嗎嘛了的，。！？、,.!?\s]|$)',
+  );
+
   static final _strayOverlay = RegExp(r'(我感[觉覺]不到它在干活)\s+[團团]$');
 
   static String clean(String s) {
     var line = s.trim().replaceFirst(_gamePrefix, '');
     line = line.replaceFirstMapped(_wolves, (m) => m[1]!);
     line = line.replaceFirst(_speaker, 'Thariq');
+    if (line.contains('Search') || line.contains('ENG US')) {
+      line = line.replaceAll(_taskbar, '');
+    }
     line = line.replaceAllMapped(_working, (m) => '${m[1]}干活');
+    if (_workGlyph.hasMatch(line)) {
+      line = line.replaceAllMapped(_asked, (m) => '${m[1]}干');
+      line = line.replaceAllMapped(_doWork, (m) => '${m[1]}干');
+      line = line.replaceAllMapped(_letWork, (m) => '${m[1]}干');
+    }
+    if (line.contains('东') || line.contains('東')) {
+      line = line.replaceAllMapped(_thing, (m) => '${m[1]}${m[2]}西');
+    }
+    if (line.contains('死')) {
+      line = line.replaceAllMapped(_inVain, (m) => '${m[1]}白死');
+    }
     line = line.replaceFirstMapped(_strayOverlay, (m) => m[1]!);
     return line.replaceAllMapped(_typos, (m) => _errors[m[0]]!);
   }
