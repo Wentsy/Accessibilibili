@@ -1,0 +1,182 @@
+import 'caption_decision.dart';
+import 'caption_overlay.dart';
+
+/// A short speech history across OCR layout changes. Compare whole lines,
+/// not individual words in a running caption.
+final class CaptionEcho {
+  static final _noise = RegExp(
+    r'(?<![0-9])[.．]|[.．](?![0-9])|[^\p{L}\p{N}.．]',
+    unicode: true,
+  );
+  final _recent = <({String body, String speaker, int time})>[];
+
+  void reset() => _recent.clear();
+
+  String? filter(String text, int now, {required bool continuation}) {
+    _recent.removeWhere((entry) => now - entry.time > 4000);
+    final result = <String>[];
+    final lines = text.split('。').where((s) => s.trim().isNotEmpty).toList();
+    // A line break may move on every pass. Remember both layouts.
+    final joined = text.toLowerCase().replaceAll(_noise, '');
+    final wrapped =
+        lines.length > 1 &&
+        joined.length >= 6 &&
+        lines.every((s) => CaptionDecision.dialogue(s) == s);
+    if (wrapped && _recent.any((e) => e.body == joined && e.speaker.isEmpty)) {
+      return null;
+    }
+    for (final line in lines) {
+      final dialogue = CaptionDecision.dialogue(line);
+      final speaker = line
+          .substring(0, line.length - dialogue.length)
+          .toLowerCase()
+          .replaceAll(_noise, '');
+      final body = dialogue.toLowerCase().replaceAll(_noise, '');
+      final long = body.length >= 6;
+      final duplicate =
+          long &&
+          _recent.any(
+            (e) =>
+                (speaker.isEmpty ||
+                    e.speaker.isEmpty ||
+                    speaker == e.speaker) &&
+                (e.body == body ||
+                    (!continuation &&
+                        now - e.time <= 2200 &&
+                        e.body.length > body.length &&
+                        e.body.contains(body) &&
+                        body.length * 2 >= e.body.length &&
+                        !_meaning.hasMatch(e.body.replaceFirst(body, '')) &&
+                        !RegExp(r'[a-z]').hasMatch(e.body))),
+          );
+      if (duplicate) continue;
+      result.add(line);
+      if (long) _recent.add((body: body, speaker: speaker, time: now));
+    }
+    if (wrapped) _recent.add((body: joined, speaker: '', time: now));
+    if (_recent.length > 16) _recent.removeRange(0, _recent.length - 16);
+    return result.isEmpty ? null : result.join('。');
+  }
+
+  static final _meaning = RegExp(r'[0-9０-９不沒没無无未非別别一二三四五六七八九十]');
+}
+
+/// A logo stays put while nearby dialogue changes. Track upper and lower
+/// marks independently. Never learn from time alone.
+final class CaptionMarks {
+  static final _noise = RegExp(r'[^\p{L}\p{N}]', unicode: true);
+  final _marks = <String, _Mark>{};
+  List<CaptionRow> filter(List<CaptionRow> rows, int now) {
+    _marks.removeWhere((_, v) => now - v.last > 30000);
+    final kept = <CaptionRow>[];
+    for (final row in rows) {
+      final key = row.text.toLowerCase().replaceAll(_noise, '');
+      if (key.length < 2 || key.length > 40) {
+        kept.add(row);
+        continue;
+      }
+      var mark = _marks[key];
+      if (mark == null ||
+          (mark.y - row.y).abs() > .04 ||
+          (mark.size - row.height).abs() > row.height * .4) {
+        if (_marks.length >= 48) _marks.remove(_marks.keys.first);
+        mark = _marks[key] = _Mark(row, now);
+      }
+      mark.last = now;
+      if (!mark.learned) {
+        for (final other in rows) {
+          if ((row.y - other.y).abs() < other.height * .85 ||
+              row.height > other.height * .88)
+            continue;
+          final partner = other.text.toLowerCase().replaceAll(_noise, '');
+          if (partner.length >= 3 && partner != key) {
+            if (mark.partners.length < 3) mark.partners.add(partner);
+            break;
+          }
+        }
+        mark.learned = mark.partners.length >= 3 && now - mark.first >= 2000;
+      }
+      if (!mark.learned) kept.add(row);
+    }
+    return kept;
+  }
+}
+
+final class _Mark {
+  _Mark(CaptionRow row, this.first)
+    : y = row.y,
+      size = row.height,
+      last = first;
+  final double y, size;
+  final int first;
+  int last;
+  final partners = <String>{};
+  bool learned = false;
+}
+
+/// English is eligible only when no Chinese dialogue survives filtering.
+final class EnglishFallback {
+  static final _word = RegExp(r"[A-Za-z]+(?:['’-][A-Za-z]+)*");
+  static final _ui = RegExp(
+    r'https?://|www\.|[\u3400-\u9fff@\\{}<>|=]|[a-z0-9]\.(com|org|net|exe|io|ai)\b|[A-Za-z]:/|[/]{2}',
+    caseSensitive: false,
+  );
+  static final _plain = RegExp(r'''^[A-Za-z0-9\s.,!?:;…“”'"‘’()\-–—%+&/]+$''');
+  static bool eligible(String text) =>
+      _plain.hasMatch(text) &&
+      !_ui.hasMatch(text) &&
+      _word.hasMatch(text) &&
+      text.length <= 160;
+
+  int _lastChinese = -10000;
+  int _lastEnglish = -10000;
+  CaptionRow? _previous;
+  bool _established = false;
+  List<CaptionRow> select(
+    List<CaptionRow> rows,
+    List<CaptionRow> chinese,
+    int now,
+  ) {
+    if (chinese.isNotEmpty) {
+      _lastChinese = now;
+      _previous = null;
+      _established = false;
+      return chinese;
+    }
+    if (now - _lastChinese < 1800) return const [];
+    final possible = rows
+        .where(
+          (row) =>
+              row.height >= .075 &&
+              row.height <= .32 &&
+              row.y <= .85 &&
+              eligible(row.text),
+        )
+        .toList();
+    if (possible.isEmpty || possible.length > 2) return const [];
+    final row = possible.last;
+    final old = _previous;
+    final same =
+        old != null &&
+        (old.y - row.y).abs() < row.height * .65 &&
+        (old.height - row.height).abs() < row.height * .35 &&
+        now - _lastEnglish < 1400;
+    if (!same) _established = false;
+    final words = _word.allMatches(row.text).length;
+    if (!_established &&
+        words < 2 &&
+        !RegExp(r'^[A-Z][A-Za-z0-9.+-]{1,18}$').hasMatch(row.text))
+      return const [];
+    _previous = row;
+    _lastEnglish = now;
+    if (!same) return const [];
+    _established = true;
+    return possible
+        .where(
+          (r) =>
+              (r.y - row.y).abs() <= row.height * 2.2 &&
+              r.height >= row.height * .75,
+        )
+        .toList();
+  }
+}

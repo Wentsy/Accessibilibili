@@ -37,9 +37,10 @@ abstract final class ChineseCaption {
 
 /// Match without punctuation, but speak the original spelling of the suffix.
 final class CaptionHistory {
-  CaptionHistory({this.ocr = false});
+  CaptionHistory({this.ocr = false, this.englishFallback = false});
 
   final bool ocr;
+  final bool englishFallback;
   static final _symbol = RegExp(
     r'[\u3400-\u9fff\uf900-\ufaffA-Za-z0-9０-９Ａ-Ｚａ-ｚ]',
   );
@@ -124,8 +125,11 @@ final class CaptionHistory {
     _pending = null;
     final rows = <String, String>{};
     final input = <String, String>{};
+    final english = englishFallback && !lines.any(ChineseCaption.isChineseRow);
     for (final line in lines) {
-      if (!ChineseCaption.isChineseRow(line)) continue;
+      if (!ChineseCaption.isChineseRow(line) &&
+          !(english && RegExp(r'[A-Za-z]').hasMatch(line)))
+        continue;
       final text = line.trim().replaceAll(RegExp(r'\s+'), ' ');
       final key = _ocrSymbol
           .allMatches(_foldWidth(text))

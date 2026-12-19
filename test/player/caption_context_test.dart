@@ -1,0 +1,91 @@
+import 'package:PiliPlus/plugin/pl_player/utils/caption_context.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/caption_overlay.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/chinese_caption.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  CaptionRow row(String text, [double y = .25, double height = .13]) =>
+      (text: text, y: y, height: height);
+  final echo = CaptionEcho();
+  setUp(echo.reset);
+  String? read(String line, int now) =>
+      echo.filter(line, now, continuation: false);
+  test('reflow does not repeat a sentence in either direction', () {
+    read('今天我們。來看新聞', 0);
+    expect(read('今天我們來看新聞', 300), isNull);
+    expect(read('今天。 我們來看新聞', 750), isNull);
+  });
+  test('single to double and back keeps the new line', () {
+    expect(read('今天我們來測試', 0), '今天我們來測試');
+    expect(read('今天我們來測試！。下一段對話', 800), '下一段對話');
+    expect(read('今天我們來測試', 2300), isNull);
+    echo.reset();
+    expect(read('今天我們來測試', 2500), '今天我們來測試');
+  });
+  test('preserve speaker changes, short replies and later repetitions', () {
+    read('Tom: 這個問題很重要', 0);
+    expect(read('這個問題很重要', 400), isNull);
+    expect(read('Jane: 這個問題很重要', 600), 'Jane: 這個問題很重要');
+    read('對', 700);
+    expect(read('對', 900), '對');
+    expect(read('這個問題很重要', 6000), '這個問題很重要');
+  });
+  test('preserve negation, version numbers and new suffixes', () {
+    read('我不喜歡這個想法', 0);
+    expect(read('我喜歡這個想法', 100), '我喜歡這個想法');
+    read('GPT 5.1 發布', 500);
+    expect(read('GPT 5.2 發布', 700), 'GPT 5.2 發布');
+    read('現在開始介紹新功能', 800);
+    expect(read('開始介紹新功能', 1000), isNull);
+    expect(echo.filter('開始介紹新功能', 1100, continuation: true), '開始介紹新功能');
+  });
+  test('learn smaller stationary marks above and below changing captions', () {
+    final marks = CaptionMarks();
+    for (final t in [0, 1000, 2000]) {
+      final lines = marks.filter([
+        row('新聞台', .63, .08),
+        row('新聞內容$t'),
+        row('製作人', .08, .08),
+      ], t);
+      expect(lines.length, t == 2000 ? 1 : 3);
+    }
+    expect(marks.filter([row('新聞台', .63, .08)], 3000).length, 0);
+    expect(marks.filter([row('新聞台', .63, .08)], 34000).length, 1);
+  });
+  test('stable dialogue is not a logo by duration alone', () {
+    final marks = CaptionMarks();
+    for (final t in [0, 1000, 2000, 3000]) {
+      expect(marks.filter([row('我還在說話'), row('另一句$t', .08)], t).length, 2);
+    }
+  });
+  test('Chinese takes priority through temporary translation loss', () {
+    final f = EnglishFallback();
+    final cn = row('今天談 OpenAI');
+    final en = row('Today we discuss OpenAI', .1);
+    expect(f.select([cn, en], [cn], 0), [cn]);
+    expect(f.select([en], [], 500), []);
+    expect(f.select([en], [], 1100), []);
+    expect(f.select([en], [], 2200), []);
+    expect(f.select([en], [], 2500), [en]);
+  });
+  test('read standalone English AI terms and block URLs, paths, uploader', () {
+    for (final text in ['AI', 'GPT-5', 'OpenAI', 'This is a test.']) {
+      final f = EnglishFallback();
+      expect(f.select([row(text)], [], 0), []);
+      expect(f.select([row(text)], [], 300), [row(text)]);
+      expect(
+        CaptionHistory(
+          ocr: true,
+          englishFallback: true,
+        ).update([text], confirmed: true),
+        text,
+      );
+    }
+    expect(EnglishFallback.eligible('https://example.org'), false);
+    expect(EnglishFallback.eligible(r'D:\Program Files'), false);
+    expect(
+      CaptionOverlay('News Channel').canReadEnglish(row('News Channel')),
+      false,
+    );
+  });
+}

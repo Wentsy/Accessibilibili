@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show WidgetsBinding;
 
 import 'caption_band.dart';
+import 'caption_context.dart';
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
 import 'caption_scan.dart';
@@ -25,6 +26,7 @@ final class CaptionOcr {
   void start(String? uploader) {
     _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
+    _marks = CaptionMarks();
     enabled = true;
   }
 
@@ -37,7 +39,10 @@ final class CaptionOcr {
   bool _busy = false;
   int _generation = 0;
   int _next = 0;
-  final _history = CaptionHistory(ocr: true);
+  final _history = CaptionHistory(ocr: true, englishFallback: true);
+  final _echo = CaptionEcho();
+  CaptionMarks _marks = CaptionMarks();
+  EnglishFallback _english = EnglishFallback();
   bool _speaking = false;
 
   void silence() {
@@ -46,6 +51,8 @@ final class CaptionOcr {
     _deadline = null;
     _decision.reset();
     _history.reset();
+    _echo.reset();
+    _english = EnglishFallback();
     _overlay.resetPosition();
     _ink.reset();
     _previous = null;
@@ -120,9 +127,16 @@ final class CaptionOcr {
           rows.add((text: text, y: y.toDouble(), height: h.toDouble()));
         }
       }
+      final sample = _clock.elapsedMilliseconds;
+      final clean = _marks.filter(rows, sample);
+      final chinese = _overlay.select(clean);
       final selected = _band.select(
-        _overlay.select(rows),
-        _clock.elapsedMilliseconds,
+        _english.select(
+          clean.where(_overlay.canReadEnglish).toList(),
+          chinese,
+          sample,
+        ),
+        sample,
       );
       Uint8List? profile;
       double left = 0, right = 1;
@@ -209,7 +223,13 @@ final class CaptionOcr {
   }
 
   void _deliver(List<String> lines) {
-    final text = _history.update(lines, confirmed: lines.length == 1);
+    final raw = _history.update(lines, confirmed: lines.length == 1);
+    if (raw == null) return;
+    final text = _echo.filter(
+      raw,
+      _clock.elapsedMilliseconds,
+      continuation: _history.continuation,
+    );
     if (text == null) return;
     _speaking = true;
     final follow = _scan.shouldAppend(_clock.elapsedMilliseconds, text);

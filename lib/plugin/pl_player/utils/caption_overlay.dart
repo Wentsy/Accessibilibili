@@ -67,6 +67,9 @@ final class CaptionOverlay {
     _lastHit = _frame;
   }
 
+  bool canReadEnglish(CaptionRow row) =>
+      !_signature(row.text) && !_interface(row, row.text);
+
   bool _signature(String line) {
     if (line.length <= 36 && _credit.matchAsPrefix(line) != null) return true;
     final key = _key(line);

@@ -683,7 +683,7 @@ private enum CaptionVision {
     })
     if needsRecovery, ProcessInfo.processInfo.systemUptime - started < 0.32 {
       let retry = read(second)
-      if hasChinese(retry) {
+      if lines.isEmpty || hasChinese(retry) {
         // Retain a second speaker when the retry recovered only one row.
         let extra: [[String: Any]] = checkBand ? lines.filter { row in
           guard let y = row["y"] as? Double else { return false }

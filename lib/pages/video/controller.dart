@@ -1187,7 +1187,7 @@ class VideoDetailController extends GetxController
     }
     plPlayerController.enableCaptionOcr(heroTag, part, uploader);
     if (notifyUnavailable) {
-      SmartDialog.showToast('沒有可用的中文 CC 字幕，已開啟畫面中文辨識');
+      SmartDialog.showToast('沒有可用的中文 CC 字幕，已開啟畫面辨識，中文優先');
     }
   }
 
