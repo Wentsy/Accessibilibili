@@ -3,6 +3,43 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('another pass corroborates one glyph before speech', () {
+    for (final (a, b) in [
+      ('大家一起大乱活', '大家一起大乱斗'),
+      ('整個智能體大窖', '整個智能體大軍'),
+      ('今天看直撥', '今天看直播'),
+    ]) {
+      expect(CaptionInk.choose(a, .91, b, .89, choices: [b]), b);
+      expect(CaptionInk.choose(b, .88, a, .94, alternateChoices: [b]), b);
+      expect(
+        CaptionInk.choose(a, .91, b, .89, choices: [b], alternateChoices: [a]),
+        a,
+      );
+      expect(CaptionInk.choose(a, .91, b, .66, choices: [b]), a);
+      expect(CaptionInk.choose(a, .91, b, .89), a);
+    }
+  });
+  test(
+    'candidate support cannot change numbers, polarity, names or two glyphs',
+    () {
+      for (final (a, b) in [
+        ('第八個車站', '第六個車站'),
+        ('這次不會', '這次都會'),
+        ('Hello Lily', 'Hello Lili'),
+        ('全新功能', '最新工能'),
+        ('今年是2026', '今年是2025'),
+      ]) {
+        expect(CaptionInk.choose(a, .9, b, .9, choices: [b]), a);
+      }
+    },
+  );
+  test('ignore fragment boundaries but preserve original speech spelling', () {
+    expect(
+      CaptionInk.choose('測試 AI 直撥', .91, '測試 AI 直播', .9, choices: ['測試AI直播']),
+      '測試 AI 直播',
+    );
+  });
+
   test('a stronger complete reply can replace an isolated glyph', () {
     expect(CaptionInk.choose('米', .58, '來了！', .91), '來了！');
     expect(CaptionInk.choose('好', .98, '好的！', .8), '好');

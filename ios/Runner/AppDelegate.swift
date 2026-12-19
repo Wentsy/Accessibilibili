@@ -813,7 +813,9 @@ private enum CaptionVision {
         }
         let alternatives = recognize(frame, bottom: max(0, y - radius),
                                      top: min(1.3, y + radius), pass: check, verify: true,
-                                     window: verification, isolate: check == .white && strokes.layered, counts: counts)
+                                     window: verification, isolate: check == .white && strokes.layered,
+                                     referenceScale: lines[index]["scale"] as? Double,
+                                     sharpness: strokes.sharpness, counts: counts)
         let matches = alternatives.filter { row in
           guard let otherY = row["y"] as? Double else { return false }
           return abs(otherY - y) < height * 0.45 && hasChinese([row])
@@ -822,10 +824,18 @@ private enum CaptionVision {
           if alternate["isolated"] as? Bool == true {
             lines[index]["alternateIsolated"] = true
           }
+          lines[index]["alternateChoices"] = alternate["choices"]
           lines[index]["alternate"] = alternate["text"]
           lines[index]["alternateConfidence"] = alternate["confidence"]
         }
       }
+    }
+    // Only transfer secondary strings for a verified disagreement.
+    for i in lines.indices {
+      if lines[i]["alternate"] == nil {
+        lines[i].removeValue(forKey: "choices")
+      }
+      lines[i].removeValue(forKey: "scale")
     }
     return ["lines": lines, "seen": counts.observations, "rejected": counts.rejected,
             "center": counts.focused, "width": counts.cropPercent,
@@ -836,6 +846,7 @@ private enum CaptionVision {
   private struct Profile {
     let columns: Data
     let layered: Bool
+    let sharpness: Double
   }
 
   private static func whiteColumns(_ frame: CVPixelBuffer, y: CGFloat) -> Profile {
@@ -859,6 +870,7 @@ private enum CaptionVision {
     var columns = [UInt8](repeating: 0, count: 448)
     var bright = [UInt32](repeating: 0, count: 56)
     var visible = bright
+    var white = 0, core = 0
     for row in 0..<24 {
       let bit = UInt32(1) << row
       for x in 32..<480 {
@@ -868,11 +880,18 @@ private enum CaptionVision {
         if value >= 96 { visible[tile] |= bit }
         if value > 160 {
           bright[tile] |= bit
+          white += 1
+          if value >= 220 { core += 1 }
           columns[x - 32] += 1
         }
       }
     }
-    return Profile(columns: Data(columns), layered: CaptionWindow.layered(bright, visible))
+    // Use the share of bright stroke cores as a contrast proxy. Avoid
+    // sharpening saturated edges or amplifying a nearly empty strip.
+    let fraction = Double(core) / Double(max(1, white))
+    let sharpness = white < 96 || fraction > 0.65 ? 0.15 : (fraction < 0.3 ? 0.42 : 0.30)
+    return Profile(columns: Data(columns), layered: CaptionWindow.layered(bright, visible),
+                   sharpness: sharpness)
   }
 
   private static func hasChinese(_ rows: [[String: Any]]) -> Bool {
@@ -889,6 +908,7 @@ private enum CaptionVision {
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
                                 pass: Pass, verify: Bool = false, window: CaptionWindow? = nil,
                                 isolate: Bool = false, fallbackWidth: Double = 0,
+                                referenceScale: Double? = nil, sharpness: Double? = nil,
                                 counts: Counts? = nil) -> [[String: Any]] {
     let centered = window != nil || fallbackWidth > 0
     if centered { counts?.focused = true }
@@ -933,7 +953,7 @@ private enum CaptionVision {
                                          : min(1, widthLimit / bounds.width)
     // Target ~36 px glyphs from the learned row height. Cap width and
     // output pixel count even for a very narrow crop on a large source.
-    let scale: CGFloat
+    var scale: CGFloat
     if window != nil {
       let glyph = max(1, strip.height / 1.8)
       let target = min(3, max(1, (144 / glyph).rounded() / 4))
@@ -941,10 +961,21 @@ private enum CaptionVision {
     } else {
       scale = pass != .normal ? min(2, 1728 / bounds.width) : normalScale
     }
+    // Only change the verification pass. When both views would sample
+    // almost identical pixels, use a smaller or less downsampled view.
+    if let reference = referenceScale.map({ CGFloat($0) }),
+       abs(scale - reference) < reference * 0.15 {
+      let limit = min(1728 / strip.width, sqrt(240000 / (strip.width * strip.height)))
+      if reference >= 1.4 {
+        scale = max(1, reference * 0.75)
+      } else if limit >= reference * 1.2 {
+        scale = min(limit, reference * 1.35)
+      }
+    }
     var cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     // Sharpen only the enlarged verification strip, leaving normal OCR intact.
     if (verify || window != nil) && scale > 1.15 {
-      cropped = cropped.applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": scale > 2.2 ? 0.45 : 0.35])
+      cropped = cropped.applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": sharpness ?? (scale > 2.2 ? 0.45 : 0.35)])
     }
     guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
     else { return [] }
@@ -963,7 +994,7 @@ private enum CaptionVision {
     counts?.observations += request.results?.count ?? 0
     // Vision can split English names out of a Chinese sentence. Reassemble
     // adjacent fragments on the same baseline before checking centering.
-    var rows: [[(box: CGRect, text: String, confidence: Float)]] = []
+    var rows: [[(box: CGRect, text: String, confidence: Float, choices: [String])]] = []
     let observations = (request.results ?? []).sorted {
       $0.boundingBox.midY > $1.boundingBox.midY
     }
@@ -975,7 +1006,9 @@ private enum CaptionVision {
                        y: (low + raw.minY * strip.height) / unit,
                        width: raw.width * strip.width / bounds.width,
                        height: raw.height * strip.height / unit)
-      guard box.height < 0.48, let candidate = observation.topCandidates(1).first else { continue }
+      guard box.height < 0.48 else { continue }
+      let readings = observation.topCandidates((0.07...0.19).contains(box.height) ? 3 : 1)
+      guard let candidate = readings.first else { continue }
       // A quote or ellipsis can lower confidence for the whole observation.
       // Only a focused retry may offer a weak candidate for cross-frame voting.
       if candidate.confidence < 0.45 {
@@ -990,17 +1023,20 @@ private enum CaptionVision {
       // Remove it before joining fragments, while its own bounds are known.
       let atEdge = box.maxX <= 0.18 || box.minX >= 0.82
       if atEdge && box.midY < 0.40 && box.height <= 0.095 { continue }
+      let choices = readings.dropFirst().filter {
+        $0.confidence >= 0.40 && $0.confidence >= candidate.confidence - 0.18
+      }.map { $0.string }
       if let index = rows.firstIndex(where: { row in
         guard let anchor = row.first?.box else { return false }
         return abs(anchor.midY - box.midY) < min(anchor.height, box.height) * 0.45
       }) {
-        rows[index].append((box, candidate.string, candidate.confidence))
+        rows[index].append((box, candidate.string, candidate.confidence, choices))
       } else {
-        rows.append([(box, candidate.string, candidate.confidence)])
+        rows.append([(box, candidate.string, candidate.confidence, choices)])
       }
     }
     var lines: [[String: Any]] = []
-    func addLine(_ span: CGRect, _ words: [String], _ confidence: Float) {
+    func addLine(_ span: CGRect, _ words: [String], _ confidence: Float, _ options: [[String]]) {
       guard !span.isNull, abs(span.midX - 0.5) <= 0.20 else { return }
       // Never promote the middle of a long line cut off by the crop.
       if centered {
@@ -1010,7 +1046,16 @@ private enum CaptionVision {
               span.maxX < (end - margin) / bounds.width,
               abs(span.midX - center) < 0.065 else { return }
       }
-      lines.append(["text": words.joined(separator: " "), "pass": pass.rawValue,
+      // Vary only one fragment. Do not synthesize combinations of guesses.
+      var choices: [String] = []
+      for i in options.indices where choices.count < 6 {
+        for option in options[i] where choices.count < 6 {
+          var copy = words
+          copy[i] = option
+          choices.append(copy.joined(separator: " "))
+        }
+      }
+      lines.append(["scale": Double(scale), "choices": choices, "text": words.joined(separator: " "), "pass": pass.rawValue,
                     "centered": centered, "isolated": isolate,
                     "confidence": Double(confidence),
                     "left": Double(span.minX), "right": Double(span.maxX),
@@ -1019,6 +1064,7 @@ private enum CaptionVision {
     for row in rows {
       var span = CGRect.null
       var words: [String] = []
+      var options: [[String]] = []
       var confidence: Float = 1
       let tallest = row.map { $0.box.height }.max() ?? 0
       for part in row.sorted(by: { $0.box.minX < $1.box.minX }) {
@@ -1028,16 +1074,18 @@ private enum CaptionVision {
            part.text.range(of: #"\b[A-Za-z]\s*[:：]\s*[\\/＼]"#,
                            options: .regularExpression) != nil { continue }
         if !span.isNull && part.box.minX - span.maxX > 0.08 {
-          addLine(span, words, confidence)
+          addLine(span, words, confidence, options)
           span = .null
           words.removeAll()
+          options.removeAll()
           confidence = 1
         }
         span = span.union(part.box)
         words.append(part.text)
+        options.append(part.choices)
         confidence = min(confidence, part.confidence)
       }
-      addLine(span, words, confidence)
+      addLine(span, words, confidence, options)
     }
     return lines
   }

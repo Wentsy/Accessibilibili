@@ -153,11 +153,31 @@ final class CaptionInk {
         full.replaceAll(_edge, '') == clear;
   }
 
+  static final _protected = RegExp(r'[〇零一二兩两三四五六七八九十百千萬万億亿不沒没無无未非別别]');
+  static final _space = RegExp(r'\s+');
+
+  // A near tie can be resolved by independent support from the other
+  // pass. Never emit a runner-up that neither pass ranked first.
+  static bool _oneGlyph(String a, String b) {
+    if (a.length != b.length || a.length < 4 || a.length > 100) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      return _han.hasMatch(a[i]) &&
+          _han.hasMatch(b[i]) &&
+          !_protected.hasMatch(a[i]) &&
+          !_protected.hasMatch(b[i]) &&
+          a.substring(i + 1) == b.substring(i + 1);
+    }
+    return false;
+  }
+
   static String choose(
     String first,
     num score,
     String other,
     num otherScore, {
+    Iterable<String> choices = const [],
+    Iterable<String> alternateChoices = const [],
     bool isolated = false,
     bool alternateIsolated = false,
   }) {
@@ -175,6 +195,16 @@ final class CaptionInk {
     if (alternateIsolated && otherScore >= .45 && _layerMatch(b, a))
       return other;
     if (a == b || b.length < a.length * 0.8) return first;
+    if (score >= .45 &&
+        otherScore >= .45 &&
+        (score - otherScore).abs() <= .08 &&
+        _oneGlyph(a, b)) {
+      final supportsOther = choices.any((v) => v.replaceAll(_space, '') == b);
+      final supportsFirst = alternateChoices.any(
+        (v) => v.replaceAll(_space, '') == a,
+      );
+      if (supportsOther != supportsFirst) return supportsOther ? other : first;
+    }
     if (b.contains(a) && otherScore >= score && b.length > a.length)
       return other;
     if (otherScore < score + 0.05 || b.length > a.length * 1.3) return first;

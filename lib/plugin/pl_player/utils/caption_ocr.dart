@@ -186,6 +186,11 @@ final class CaptionOcr {
               score,
               other,
               otherScore,
+              choices:
+                  (line['choices'] as List?)?.whereType<String>() ?? const [],
+              alternateChoices:
+                  (line['alternateChoices'] as List?)?.whereType<String>() ??
+                  const [],
               isolated: line['isolated'] == true,
               alternateIsolated: line['alternateIsolated'] == true,
             );
