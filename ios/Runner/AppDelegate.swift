@@ -656,6 +656,42 @@ private final class IOSTextLinkRotor {
   }
 }
 
+// Geometry in original frame coordinates. Only the middle 448 of 512
+// columns are sampled. Leave the full survey responsible for edge text.
+private struct CaptionWindow {
+  let left: Double
+  let right: Double
+  let density: Double
+
+  static func fit(_ ink: Data, generous: Bool) -> CaptionWindow? {
+    guard ink.count == 448 else { return nil }
+    var first = -1, last = -1, mass = 0, blocks = 0
+    for x in stride(from: 0, to: 448, by: 8) {
+      var sum = 0
+      for i in x..<(x + 8) { sum += Int(ink[i]) }
+      // Ignore sparse icon highlights. Reject broad white backgrounds.
+      if sum < 18 { continue }
+      if sum > 144 { return nil }
+      // A short gap can be a speaker label, punctuation or a space.
+      if last >= 0 && x - last > 32 { return nil }
+      if first < 0 { first = x }
+      last = x + 8
+      mass += sum
+      blocks += 1
+    }
+    guard blocks >= 3, mass >= 96, first > 0, last < 448 else { return nil }
+    let mid = Double(first + last + 64) / 1024
+    guard abs(mid - 0.5) <= 0.16 else { return nil }
+    // Sparse punctuation can shift the apparent center of a short line.
+    let center = abs(mid - 0.5) < 0.055 ? 0.5 : mid
+    let padding = generous ? 0.115 : 0.065
+    let half = Double(last - first) / 1024 + abs(mid - center) + padding
+    guard center > half, center + half < 1 else { return nil }
+    return CaptionWindow(left: center - half, right: center + half,
+                         density: Double(mass) / Double(blocks * 192))
+  }
+}
+
 /// Materialize just the subtitle strip before mpv recycles its video surface.
 private enum CaptionVision {
   static let queue = DispatchQueue(label: "accessibilibili.caption.vision", qos: .userInitiated)
@@ -667,6 +703,8 @@ private enum CaptionVision {
     var observations = 0
     var rejected = 0
     var focused = false
+    var cropPercent = 100
+    var adaptive = false
     var failed = false
   }
 
@@ -675,17 +713,31 @@ private enum CaptionVision {
                     previous: String?, learned: Bool, focusWidth: Double) -> [String: Any] {
     let counts = Counts()
     let started = ProcessInfo.processInfo.systemUptime
+    let baseline = (retryLow + retryHigh) / 2
+    // Lazily sample once per frame. Reuse the profile for stroke comparison.
+    var profile: Data?
+    func ink() -> Data {
+      if let existing = profile { return existing }
+      let data = whiteColumns(frame, y: CGFloat(baseline))
+      profile = data
+      return data
+    }
+    func fit() -> CaptionWindow? {
+      return CaptionWindow.fit(ink(), generous: focusWidth > 0.5)
+    }
     func read(_ pass: Pass) -> [[String: Any]] {
       let narrow = pass != .normal
       return recognize(frame, bottom: narrow ? retryLow : bottom,
-                       top: narrow ? retryHigh : top, pass: pass, counts: counts)
+                       top: narrow ? retryHigh : top, pass: pass,
+                       window: learned && pass == .white ? fit() : nil, counts: counts)
     }
     // Schedule recovery from the last *selected* subtitle, before unrelated
     // desktop text or an expensive survey can consume the retry budget.
     let focused = (0.30...0.70).contains(focusWidth)
+    let measured = focused ? fit() : nil
     var lines = focused
       ? recognize(frame, bottom: retryLow, top: retryHigh, pass: .white,
-                  verify: true, focusWidth: focusWidth, counts: counts)
+                  verify: true, window: measured, fallbackWidth: focusWidth, counts: counts)
       : read(first)
     // During a survey, desktop labels outside the learned subtitle row
     // must not consume the one available narrow retry.
@@ -712,7 +764,6 @@ private enum CaptionVision {
     let chinese = lines.indices.filter { hasChinese([lines[$0]]) }
     // Extra desktop text should not disable the stroke comparison. Sample
     // at most one row, and only when the learned band disambiguates it.
-    let baseline = (retryLow + retryHigh) / 2
     let targets = chinese.count == 1 ? chinese : chinese.filter { index in
       guard learned, let y = lines[index]["y"] as? Double else { return false }
       return abs(y - baseline) < 0.055
@@ -721,14 +772,25 @@ private enum CaptionVision {
        let y = lines[index]["y"] as? Double,
        let height = lines[index]["height"] as? Double,
        height >= 0.07, height <= 0.19 {
+      let sampleY = learned && abs(y - baseline) < 0.04 ? baseline : y
+      let strokes = sampleY == baseline ? ink() : whiteColumns(frame, y: CGFloat(sampleY))
+      lines[index]["ink"] = FlutterStandardTypedData(bytes: strokes)
       // Verify a new line on this same frame before speech. Never run a
       // third Vision request, wait for a future frame or queue a correction.
       if chinese.count == 1, !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
          ProcessInfo.processInfo.systemUptime - started < 0.22 {
         let radius = min(0.22, max(0.10, height * 0.86))
         let check: Pass = focused || first == .white ? .color : .white
+        // Never crop out a name or digits already seen in the survey.
+        var verification: CaptionWindow?
+        if check == .white, let candidate = CaptionWindow.fit(strokes, generous: false),
+           let left = lines[index]["left"] as? Double, left > candidate.left,
+           let right = lines[index]["right"] as? Double, right < candidate.right {
+          verification = candidate
+        }
         let alternatives = recognize(frame, bottom: max(0, y - radius),
-                                     top: min(1.3, y + radius), pass: check, verify: true)
+                                     top: min(1.3, y + radius), pass: check, verify: true,
+                                     window: verification, counts: counts)
         let matches = alternatives.filter { row in
           guard let otherY = row["y"] as? Double else { return false }
           return abs(otherY - y) < height * 0.45 && hasChinese([row])
@@ -738,13 +800,10 @@ private enum CaptionVision {
           lines[index]["alternateConfidence"] = alternate["confidence"]
         }
       }
-      // Keep the sampled strip stable when Vision jitters around a row.
-      let sampleY = learned && abs(y - baseline) < 0.04 ? baseline : y
-      let counts = whiteColumns(frame, y: CGFloat(sampleY))
-      lines[index]["ink"] = FlutterStandardTypedData(bytes: counts)
     }
     return ["lines": lines, "seen": counts.observations, "rejected": counts.rejected,
-            "center": counts.focused, "failed": counts.failed]
+            "center": counts.focused, "width": counts.cropPercent,
+            "adaptive": counts.adaptive, "failed": counts.failed]
   }
 
   // A one-dimensional brightness profile, not a retained video frame.
@@ -790,9 +849,10 @@ private enum CaptionVision {
   }
 
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
-                                pass: Pass, verify: Bool = false, focusWidth: Double = 0,
+                                pass: Pass, verify: Bool = false, window: CaptionWindow? = nil,
+                                fallbackWidth: Double = 0,
                                 counts: Counts? = nil) -> [[String: Any]] {
-    let centered = focusWidth > 0
+    let centered = window != nil || fallbackWidth > 0
     if centered { counts?.focused = true }
     let source = CIImage(cvPixelBuffer: frame)
     let bounds = source.extent
@@ -801,15 +861,22 @@ private enum CaptionVision {
     let unit = bounds.height * 0.32
     let low = floor(unit * CGFloat(bottom))
     let high = ceil(unit * CGFloat(top))
-    let inset = centered ? floor(bounds.width * CGFloat(1 - focusWidth) / 2) : CGFloat.zero
+    let fallback = centered ? (1 - fallbackWidth) / 2 : 0
+    let inset = floor(bounds.width * CGFloat(window?.left ?? fallback))
+    let end = ceil(bounds.width * CGFloat(window?.right ?? (1 - fallback)))
     let strip = CGRect(x: bounds.minX + inset, y: bounds.minY + low,
-                       width: bounds.width - 2 * inset, height: high - low)
+                       width: end - inset, height: high - low)
+    if centered {
+      counts?.cropPercent = Int((100 * strip.width / bounds.width).rounded())
+      counts?.adaptive = window != nil
+    }
     var band = source.cropped(to: strip)
     if pass == .white {
       // Preserve white strokes while suppressing colored taskbar icons.
       // In linear RGB, map approximately sRGB 140...240 to black...white.
-      let gain: CGFloat = 1.65
-      let bias: CGFloat = -0.43
+      let density = window?.density ?? 0.25
+      let gain: CGFloat = density > 0.38 ? 1.85 : 1.65
+      let bias: CGFloat = density < 0.16 ? -0.32 : (density > 0.38 ? -0.65 : -0.43)
       band = band.applyingFilter("CIMinimumComponent")
         .applyingFilter("CIColorMatrix", parameters: [
           "inputRVector": CIVector(x: gain, y: 0, z: 0, w: 0),
@@ -823,11 +890,20 @@ private enum CaptionVision {
     let widthLimit: CGFloat = strip.height <= bounds.height * 0.25 ? 1440 : 1280
     let normalScale = bounds.width < 960 ? min(1.5, 960 / bounds.width)
                                          : min(1, widthLimit / bounds.width)
-    let scale = pass != .normal ? min(2, 1728 / bounds.width) : normalScale
+    // Target ~36 px glyphs from the learned row height. Cap width and
+    // output pixel count even for a very narrow crop on a large source.
+    let scale: CGFloat
+    if window != nil {
+      let glyph = max(1, strip.height / 1.8)
+      let target = min(3, max(1, (144 / glyph).rounded() / 4))
+      scale = min(target, 1728 / strip.width, sqrt(240000 / (strip.width * strip.height)))
+    } else {
+      scale = pass != .normal ? min(2, 1728 / bounds.width) : normalScale
+    }
     var cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     // Sharpen only the enlarged verification strip, leaving normal OCR intact.
-    if verify && scale > 1.15 {
-      cropped = cropped.applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": 0.35])
+    if (verify || window != nil) && scale > 1.15 {
+      cropped = cropped.applyingFilter("CISharpenLuminance", parameters: ["inputSharpness": scale > 2.2 ? 0.45 : 0.35])
     }
     guard let image = context.createCGImage(cropped, from: cropped.extent.integral)
     else { return [] }
@@ -887,9 +963,11 @@ private enum CaptionVision {
       guard !span.isNull, abs(span.midX - 0.5) <= 0.20 else { return }
       // Never promote the middle of a long line cut off by the crop.
       if centered {
-        let margin = (inset + strip.width * 0.04) / bounds.width
-        guard span.minX > margin, span.maxX < 1 - margin,
-              abs(span.midX - 0.5) < 0.065 else { return }
+        let margin = strip.width * 0.04
+        let center = (inset + end) / (2 * bounds.width)
+        guard span.minX > (inset + margin) / bounds.width,
+              span.maxX < (end - margin) / bounds.width,
+              abs(span.midX - center) < 0.065 else { return }
       }
       lines.append(["text": words.joined(separator: " "), "pass": pass.rawValue,
                     "centered": centered,

@@ -160,7 +160,7 @@ final class CaptionOcr {
       var weak = 0;
       final lines = response['lines'] as List;
       final native =
-          "seen=${response['seen']} low=${response['rejected']} crop=${response['center']} error=${response['failed']}";
+          "seen=${response['seen']} low=${response['rejected']} crop=${response['center']} width=${response['width']}% auto=${response['adaptive']} error=${response['failed']}";
       final rows = <CaptionRow>[];
       final scores = <double, double>{};
       _previous = null;
