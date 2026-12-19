@@ -1,4 +1,5 @@
 import 'caption_pairs.dart';
+import 'caption_shapes.dart';
 
 /// Rank actual OCR hypotheses. Never construct a phrase by mixing candidates.
 abstract final class CaptionProof {
@@ -27,6 +28,14 @@ abstract final class CaptionProof {
 
   static const _domain = {
     '字幕',
+    '快餐店',
+    '測試',
+    '测试',
+    '等待',
+    '快樂',
+    '快乐',
+    '游戏',
+    '遊戲',
     '辨識',
     '识别',
     '識別',
@@ -70,13 +79,44 @@ abstract final class CaptionProof {
     return score;
   }
 
-  static final _lookalike = RegExp(
-    r'(?<![山房股京廣广浦中])(?:[东東][有右酉])|(?<![文数數名])[字自]死',
-  );
-  static String _candidateKey(String text) => text.replaceAllMapped(
-    _lookalike,
-    (m) => m[0]!.endsWith('死') ? '白死' : '${m[0]![0]}西',
-  );
+  // Stroke neighbors at subtitle scale. Outside strong phrase contexts
+  // require a second complete observation. Never replace a digit or quantity.
+  static bool _supports(String observed, String alternative, int i) {
+    final glyph = observed[i];
+    switch (alternative[i]) {
+      case '西':
+        return glyph == '酉' &&
+            i > 0 &&
+            '東东'.contains(observed[i - 1]) &&
+            (i < 2 || !'山房股京廣广浦中'.contains(observed[i - 2]));
+      case '白':
+        return '自曰日目'.contains(glyph) && observed.startsWith('死', i + 1);
+      case '干':
+        return '于午'.contains(glyph) &&
+            observed.startsWith('活', i + 1) &&
+            i > 0 &&
+            '在去想要'.contains(observed[i - 1]);
+    }
+    return false;
+  }
+
+  // Only compare two observed glyphs. The sorted table is generated
+  // offline, with no font rendering or pair allocation during playback.
+  static bool _shapePair(int a, int b) {
+    final target = a < b ? (a << 16) | b : (b << 16) | a;
+    var low = 0, high = captionShapes.length ~/ 2;
+    while (low < high) {
+      final mid = (low + high) ~/ 2;
+      final key = _key(captionShapes, mid * 2);
+      if (key == target) return true;
+      if (key < target) {
+        low = mid + 1;
+      } else {
+        high = mid;
+      }
+    }
+    return false;
+  }
 
   // Positive means b has stronger support.
   static int advantage(String a, String b) {
@@ -86,13 +126,23 @@ abstract final class CaptionProof {
       if (a[i] == b[i]) continue;
       if (a.substring(i + 1) != b.substring(i + 1)) return 0;
       // Outside a known context require the complete alternative from OCR.
-      if (_candidateKey(a) == b) return 3;
-      if (_candidateKey(b) == a) return -3;
-      if (!captionConfusions.any((g) => g.contains(a[i]) && g.contains(b[i])))
+      if (_supports(a, b, i)) return 3;
+      if (_supports(b, a, i)) return -3;
+      final known = captionConfusions.any(
+        (g) => g.contains(a[i]) && g.contains(b[i]),
+      );
+      if (!known &&
+          (a.length < 4 || !_shapePair(a.codeUnitAt(i), b.codeUnitAt(i))))
         return 0;
       final first = _context(a, i), second = _context(b, i);
       // If both are known words, let Vision or the next frame decide.
       if (first > 0 && second > 0) return 0;
+      // New shape-only evidence must never suppress a turn. At most
+      // break a close confidence tie for a well-supported phrase.
+      if (!known) {
+        if (first < 2 && second < 2) return 0;
+        return second > first ? 1 : -1;
+      }
       return second - first;
     }
     return 0;
@@ -120,6 +170,9 @@ abstract final class CaptionProof {
   // observation. Keep this deliberately much narrower than the pair model.
   static const _errors = {
     '北亰': '北京',
+    '快䬸店': '快餐店',
+    '快餮店': '快餐店',
+    '快賓店': '快餐店',
     '用尸名': '用户名',
     '用尸端': '用户端',
     '用尸很蠢': '用户很蠢',
@@ -171,24 +224,28 @@ abstract final class CaptionProof {
   static final _working = RegExp(
     r'([你我他她它][们們]?(?:正)?在)\s*[于於乾幹干]\s*活(?=[啊呀呢吗嗎吧嘛了着著儿兒，。！？、,.!?\s]|$)',
   );
-  // Restrict homophone fixes to an action or noun slot. In particular,
-  // do not rewrite 多于, 于/於 in general, or place names ending in 東.
-  static final _workGlyph = RegExp(r'[于於乾幹]');
-  static final _doWork = RegExp(r'(多)\s*[于於乾幹](?=\s*一?[点點](?![數数擊击陣阵]))');
+  // The 480p footage shows straight strokes in 干, a closed outer box
+  // in 西 and a short top stroke in 白. Use tightly bounded contexts for
+  // single-pass correction. 千, 四 and 十 can denote real quantities.
+  static final _workGlyph = RegExp(r'[于午千]');
+  static final _doWork = RegExp(r'(多)\s*于(?=\s*一?[点點](?![數数擊击陣阵]))');
   static final _asked = RegExp(
-    r'((?:[没沒]有?|不是)[让讓叫]你[们們]?)\s*[于於乾幹干](?=一?[点點]|的|[啊呢吧呀，。！？、,.!?\s]|$)',
+    r'((?:[没沒]有?|不是)[让讓叫]你[们們]?)\s*(?:于(?=的|[啊呢吧呀，。！？、,.!?]|$)|[千午](?=的事))',
+  );
+  static final _pairedWork = RegExp(
+    r'([让讓]你干的事[，, ]*多)\s*[千午](?=[点點](?:[！!。]|$))',
   );
   static final _taskbar = RegExp(
     r'^(?:Search|ENG US)\s+(?=[“「]?[\u3400-\u9fff]{5})|(?<=[\u3400-\u9fff])\s+(?:Search|ENG US)$',
   );
   static final _letWork = RegExp(
-    r'((?:放手|放心|放开手|放開手)去|因[为為](?=[于於乾幹]完你))\s*[于於乾幹](?=完|[!！。]|$)',
+    r'((?:放手|放心|放开手|放開手)去|因[为為](?=[于千午]完你))\s*[于千午](?=完|[!！。]|$)',
   );
   static final _thing = RegExp(
-    r'(^|[这這个個那啥些种種件堆买買吃找拿抢搶丢丟捡撿新]|[問问]的|什么|什麼|一点|一點)\s*([东東])\s*[有右酉](?=[啊呢吧呀吗嗎嘛了的都真很也就，。！？、,.!?」”"\s]|$)',
+    r'(^|[这這个個那啥些种種件堆买買吃找拿抢搶丢丟捡撿新]|[問问]的|什么|什麼|一点|一點)\s*([东東])\s*酉(?=[啊呢吧呀吗嗎嘛了的都真很也就，。！？、,.!?」”"\s]|$)',
   );
   static final _inVain = RegExp(
-    r'(^|[没沒别別又就算都才]|不能|不要|白白)\s*[字自]\s*死(?=[啊呢吧呀吗嗎嘛了的，。！？、,.!?\s]|$)',
+    r'([没沒]有?|[别別又]|不能|不要|不想)\s*[曰日自目]\s*死(?=[啊呢吧呀吗嗎嘛了的，。！？、,.!?\s]|$)',
   );
 
   static final _strayOverlay = RegExp(r'(我感[觉覺]不到它在干活)\s+[團团]$');
@@ -203,6 +260,7 @@ abstract final class CaptionProof {
     line = line.replaceAllMapped(_working, (m) => '${m[1]}干活');
     if (_workGlyph.hasMatch(line)) {
       line = line.replaceAllMapped(_asked, (m) => '${m[1]}干');
+      line = line.replaceAllMapped(_pairedWork, (m) => '${m[1]}干');
       line = line.replaceAllMapped(_doWork, (m) => '${m[1]}干');
       line = line.replaceAllMapped(_letWork, (m) => '${m[1]}干');
     }

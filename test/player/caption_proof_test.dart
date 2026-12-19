@@ -4,6 +4,59 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('restaurant OCR variants vote for a single reading', () {
+    final d = CaptionDecision();
+    final heard = <String>[];
+    for (final glyph in ['䬸', '餮', '賓', '餐']) {
+      final line = CaptionProof.clean('就麦当劳啊！快${glyph}店打工模拟器！');
+      final ready = d.observe(line, .92);
+      if (ready != null) heard.add(ready);
+    }
+    expect(heard, ['就麦当劳啊！快餐店打工模拟器！']);
+    expect(d.flush(), null);
+    expect(CaptionProof.clean('饕餮盛宴，貴賓到場'), '饕餮盛宴，貴賓到場');
+  });
+  test('shape table breaks close ties only and never edits a lone result', () {
+    for (final (wrong, right) in [
+      ('请稍后等侍', '请稍后等待'),
+      ('現在開始側試', '現在開始測試'),
+      ('开始侧试', '开始测试'),
+      ('大家都很块乐', '大家都很快乐'),
+    ]) {
+      expect(CaptionProof.clean(wrong), wrong);
+      expect(CaptionProof.choose(wrong, .94, right, .92, wrong), right);
+      expect(CaptionProof.choose(right, .92, wrong, .94, wrong), right);
+      expect(CaptionProof.choose(wrong, .97, right, .86, wrong), wrong);
+      expect(CaptionProof.variant(wrong, right), false);
+    }
+    expect(CaptionProof.advantage('你开始侧试', '我开始测试'), 0);
+    expect(CaptionProof.advantage('等侍', '等待'), 0);
+  });
+
+  test('shape neighbors require matching context or a second reading', () {
+    expect(CaptionProof.clean('我没让你千的事，多午点'), '我没让你干的事，多干点');
+    expect(CaptionProof.clean('这游戏可不能曰死啊'), '这游戏可不能白死啊');
+    expect(CaptionProof.clean('放手去午！'), '放手去干！');
+    expect(CaptionProof.choose('他在午活', .92, '他在干活', .90, '他在午活'), '他在干活');
+    for (final s in [
+      '多千点',
+      '东四十条',
+      '东面',
+      '东有',
+      '东右',
+      '不能字死啊',
+      '我没让你於的事',
+      '明日死守',
+      '数字死亡',
+      '你有一千点',
+      '今天中午干活',
+    ]) {
+      expect(CaptionProof.clean(s), s);
+    }
+    expect(CaptionProof.choose('东四', .94, '东西', .9, '东四'), '东四');
+    expect(CaptionProof.choose('东有', .94, '东西', .9, '东有'), '东有');
+  });
+
   test('a returning full line does not repeat just its suffix', () {
     final e = CaptionEcho();
     const whole = '给我调二十个智能体过来';
@@ -35,12 +88,12 @@ void main() {
     final e = CaptionEcho();
     for (final (ms, raw, caption) in [
       (0, '我没让你于的事，多于点', '我没让你干的事，多干点'),
-      (7000, '“净瞎编些我们没问的东有”', '“净瞎编些我们没问的东西”'),
+      (7000, '“净瞎编些我们没问的东酉”', '“净瞎编些我们没问的东西”'),
       (9000, '我就要你编，能编多离谱编多离谱', '我就要你编，能编多离谱编多离谱'),
       (12000, 'Search 给我打开脑洞！', '给我打开脑洞！'),
-      (23000, '新概念，新东有，放手去于！', '新概念，新东西，放手去干！'),
+      (23000, '新概念，新东酉，放手去于！', '新概念，新东西，放手去干！'),
       (29000, '好好珍惜，因为于完你就被炒了', '好好珍惜，因为干完你就被炒了'),
-      (32000, '兄弟们，这游戏可不能字死啊', '兄弟们，这游戏可不能白死啊'),
+      (32000, '兄弟们，这游戏可不能自死啊', '兄弟们，这游戏可不能白死啊'),
     ]) {
       expect(
         e.filter(CaptionProof.clean(raw), ms, continuation: false),
@@ -56,13 +109,13 @@ void main() {
   test('action and noun confusions normalize before the first vote', () {
     for (final (raw, expected) in [
       ('我没让你于的是多于点', '我没让你干的是多干点'),
-      ('我沒讓你於的，是多於一點', '我沒讓你干的，是多干一點'),
+      ('我沒讓你于的，是多于一點', '我沒讓你干的，是多干一點'),
       ('你多于点活', '你多干点活'),
-      ('他不能字死啊', '他不能白死啊'),
+      ('他不能自死啊', '他不能白死啊'),
       ('又自死了', '又白死了'),
-      ('这东有真好', '这东西真好'),
-      ('什麼東有？', '什麼東西？'),
-      ('拿个东有', '拿个东西'),
+      ('这东酉真好', '这东西真好'),
+      ('什麼東酉？', '什麼東西？'),
+      ('拿个东酉', '拿个东西'),
     ]) {
       expect(CaptionProof.clean(raw), expected);
       expect(CaptionProof.clean(expected), expected);
@@ -84,8 +137,8 @@ void main() {
     ]) {
       expect(CaptionProof.clean(text), text);
     }
-    expect(CaptionProof.choose('這是啥東右', .9, '這是啥東西', .87, '這是啥東右'), '這是啥東西');
-    expect(CaptionProof.choose('他字死了', .88, '他白死了', .89, '他字死了'), '他白死了');
+    expect(CaptionProof.choose('這是啥東酉', .9, '這是啥東西', .87, '這是啥東酉'), '這是啥東西');
+    expect(CaptionProof.choose('他自死了', .88, '他白死了', .89, '他自死了'), '他白死了');
   });
   test('brief corrections after an OCR gap are silent within one turn', () {
     final e = CaptionEcho();
