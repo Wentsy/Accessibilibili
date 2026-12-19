@@ -5,6 +5,39 @@ void main() {
   CaptionRow row(String text, double y, [double height = 0.15]) =>
       (text: text, y: y, height: height);
 
+  test('ignore only a lateral chat extension of the visible caption', () {
+    final side = CaptionSideMessage();
+    const line = '你跟哥几个合伙开家麦当劳';
+    const noisy = '• Nebulister: SHEEESSHH 你跟哥几个合伙开家麦当劳';
+    side.remember(row(line, .16), .36, .64, 100);
+    expect(side.clean(noisy, .15, .06, .64, 400), line);
+    expect(side.clean('$line Alice：太有趣了', .16, .36, .91, 450), line);
+    for (final other in [
+      'Alex：$line',
+      'CPU $line',
+      'Viewer: ok 不一樣的字幕',
+      'Lauren 和 $line',
+    ]) {
+      expect(side.clean(other, .16, .06, .64, 500), other);
+    }
+    expect(side.clean(noisy, .16, .06, .76, 500), noisy);
+    expect(side.clean(noisy, .31, .06, .64, 500), noisy);
+    expect(side.clean(noisy, .16, .06, .64, 1200), noisy);
+    side.reset();
+    expect(side.clean(noisy, .16, .06, .64, 500), noisy);
+  });
+
+  test('keep internal English and full-width speaker punctuation', () {
+    final side = CaptionSideMessage();
+    const mixed = 'Thariq：我和 Lauren 都同意';
+    side.remember(row(mixed, .15), .32, .68, 100);
+    expect(
+      side.clean('用戶01：支持！ Thariq：我和Lauren都同意', .15, .08, .68, 350),
+      mixed,
+    );
+    expect(side.clean('Thariq：我和 Lauren 都同意', .15, .32, .68, 350), mixed);
+  });
+
   test('console prompts and stray characters do not become dialogue', () {
     final f = CaptionOverlay(null);
     for (final text in [

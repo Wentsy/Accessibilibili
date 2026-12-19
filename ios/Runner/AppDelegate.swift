@@ -702,6 +702,30 @@ private struct CaptionWindow {
     return active >= 3 && changed >= 2 && ink >= 96 && ink < 4200 && delta >= 65
   }
 
+  // Ignore compact HUD controls only when larger central text is present.
+  static func smallControl(_ edge: CGRect, beside body: CGRect) -> Bool {
+    guard !body.isNull, abs(body.midX - 0.5) <= 0.065, body.width >= 0.08,
+          edge.height < body.height * 0.68 else { return false }
+    return (edge.maxX <= body.minX && edge.midX < 0.33) ||
+           (edge.minX >= body.maxX && edge.midX > 0.67)
+  }
+
+  // Separate a marginal name/message pair from a centered subtitle
+  // even when Vision groups their baselines. A speaker label alone
+  // stays attached, as does a continuous mixed-language sentence.
+  static func sideMessage(_ edge: CGRect, text: String, beside body: CGRect, stacked: Bool = false) -> Bool {
+    guard !edge.isNull, !body.isNull, abs(body.midX - 0.5) <= 0.065,
+          body.width >= 0.08, edge.width >= 0.06 else { return false }
+    let left = edge.minX < 0.18 && body.minX - edge.maxX >= 0.025
+    let right = edge.maxX > 0.82 && edge.minX - body.maxX >= 0.025
+    guard left || right else { return false }
+    if stacked && edge.height < body.height * 0.93 &&
+       !text.trimmingCharacters(in: .whitespaces).hasSuffix(":") &&
+       !text.trimmingCharacters(in: .whitespaces).hasSuffix("：") { return true }
+    return text.range(of: #"[^\s:：]{2,}\s*[:：]\s*[^\s:：]{2,}"#,
+                      options: .regularExpression) != nil
+  }
+
   static func fit(_ ink: Data, generous: Bool) -> CaptionWindow? {
     guard ink.count == 448 else { return nil }
     var first = -1, last = -1, mass = 0, blocks = 0
@@ -1110,7 +1134,49 @@ private enum CaptionVision {
       var options: [[String]] = []
       var confidence: Float = 1
       let tallest = row.map { $0.box.height }.max() ?? 0
-      for part in row.sorted(by: { $0.box.minX < $1.box.minX }) {
+      let main = row.filter { $0.box.height >= tallest * 0.8 }
+      let body = main.reduce(CGRect.null) { $0.union($1.box) }
+      let dialogue = main.contains { hasChinese([["text": $0.text]]) }
+      let ordered = row.filter { !dialogue || !CaptionWindow.smallControl($0.box, beside: body) }
+        .sorted { $0.box.minX < $1.box.minX }
+      var parts = ordered[...]
+      // Split at the largest word gap only, before joining OCR boxes.
+      if ordered.count >= 2 {
+        var split = 0
+        var gap: CGFloat = 0
+        for i in 1..<ordered.count {
+          let distance = ordered[i].box.minX - ordered[i - 1].box.maxX
+          if distance > gap { gap = distance; split = i }
+        }
+        if gap >= 0.025 {
+          let a = ordered[..<split], b = ordered[split...]
+          let left = a.reduce(CGRect.null) { $0.union($1.box) }
+          let right = b.reduce(CGRect.null) { $0.union($1.box) }
+          let prefix = a.map { $0.text }.joined(separator: " ")
+          let suffix = b.map { $0.text }.joined(separator: " ")
+          // Wrapped chat lines may lack a username. Require two other
+          // rows aligned on the same outside margin before inferring a column.
+          func stacked(_ edge: CGRect, onLeft: Bool) -> Bool {
+            var count = 0
+            for other in rows {
+              if other.contains(where: { item in
+                let dy = abs(item.box.midY - edge.midY)
+                let dx = onLeft ? item.box.minX - edge.minX : item.box.maxX - edge.maxX
+                return dy > edge.height * 0.8 && dy < edge.height * 6 &&
+                    abs(dx) < 0.05 && item.box.width < 0.4
+              }) { count += 1 }
+              if count >= 2 { return true }
+            }
+            return false
+          }
+          if hasChinese([["text": suffix]]), CaptionWindow.sideMessage(left, text: prefix, beside: right, stacked: stacked(left, onLeft: true)) {
+            parts = b
+          } else if hasChinese([["text": prefix]]), CaptionWindow.sideMessage(right, text: suffix, beside: left, stacked: stacked(right, onLeft: false)) {
+            parts = a
+          }
+        }
+      }
+      for part in parts {
         // Drop tiny console fragments before joining a mixed-language row.
         // Keep paths rendered at the same size as the dialogue.
         if part.box.height < tallest * 0.68,
@@ -1147,7 +1213,7 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
 
   private func trace(_ token: String?, _ event: String) {
     guard let token else { return }
-    if speechEvents.count >= 192 { speechEvents.removeFirst() }
+    if speechEvents.count >= 384 { speechEvents.removeFirst() }
     speechEvents.append(["id": token, "event": event])
   }
   private lazy var captionVoice = AVSpeechSynthesisVoice(language: "zh-CN")

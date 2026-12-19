@@ -15,6 +15,14 @@ func sample(_ ranges: [Range<Int>], level: UInt8 = 6) -> Data {
   return ink
 }
 func check() {
+  let center = CGRect(x: 0.36, y: 0.1, width: 0.28, height: 0.14)
+  let edge = CGRect(x: 0.06, y: 0.09, width: 0.24, height: 0.11)
+  precondition(CaptionWindow.sideMessage(edge, text: "Viewer: hello", beside: center))
+  precondition(!CaptionWindow.sideMessage(edge, text: "Lauren:", beside: center, stacked: true))
+  precondition(!CaptionWindow.sideMessage(edge, text: "Game Pass", beside: center))
+  precondition(CaptionWindow.sideMessage(edge, text: "continued message", beside: center, stacked: true))
+  precondition(CaptionWindow.smallControl(CGRect(x: 0.7, y: 0.1, width: 0.1, height: 0.07), beside: center))
+  precondition(!CaptionWindow.smallControl(edge, beside: center))
   let previous = sample([144..<280])
   precondition(!CaptionWindow.changed(previous, previous))
   precondition(!CaptionWindow.changed(previous, sample([144..<288])))

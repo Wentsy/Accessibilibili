@@ -52,7 +52,7 @@ final class CaptionOcr {
   );
 
   void _record(String event, {String? id}) {
-    if (_events.length >= 160) _events.removeAt(0);
+    if (_events.length >= 320) _events.removeAt(0);
     _events.add((line: '$_position $event', id: id));
   }
 
@@ -64,6 +64,7 @@ final class CaptionOcr {
 
   void start(String? uploader) {
     _events.clear();
+    _side.reset();
     _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
     _marks = CaptionMarks();
@@ -72,6 +73,7 @@ final class CaptionOcr {
   }
 
   final _ink = CaptionInk();
+  final _side = CaptionSideMessage();
   final _decision = CaptionDecision();
   final _block = CaptionBlock();
   Timer? _deadline;
@@ -103,6 +105,7 @@ final class CaptionOcr {
     _english.resetSamples();
     _overlay.resetPosition();
     _ink.reset();
+    _side.reset();
     _previous = null;
     if (!enabled) _band = CaptionBand();
     _probe = null;
@@ -216,6 +219,19 @@ final class CaptionOcr {
             );
             if (text == other) confidence = otherScore.toDouble();
           }
+          if (line case {'left': num l, 'right': num r}) {
+            final cleaned = _side.clean(
+              text,
+              y.toDouble(),
+              l.toDouble(),
+              r.toDouble(),
+              _clock.elapsedMilliseconds,
+            );
+            if (cleaned != text) {
+              _record('side-message');
+              text = cleaned;
+            }
+          }
           if (line case {'centered': true}) {
             if (confidence < .45) {
               weak++;
@@ -272,6 +288,11 @@ final class CaptionOcr {
             right = r.toDouble();
           }
         }
+      }
+      if (selected.length != 1) {
+        _side.reset();
+      } else if (profile != null) {
+        _side.remember(selected.single, left, right, sample);
       }
       _ink.stabilize(selected, profile, left: left, right: right);
       if (_block.pending && !_block.accepts(selected)) {
