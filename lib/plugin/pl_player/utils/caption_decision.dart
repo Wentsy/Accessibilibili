@@ -1,6 +1,13 @@
 /// Select one OCR reading before sending it to the speech history.
 /// No image data is held. A caller-owned deadline bounds the initial wait.
 final class CaptionDecision {
+  // Vision sometimes includes the speaker on one pass but drops it on
+  // the next. Keep the original for speech, compare the dialogue separately.
+  static final _label = RegExp(
+    r"""^\s*[-–—]?\s*([A-Za-z][A-Za-z.'’-]{0,19}(?: [A-Za-z][A-Za-z.'’-]{0,19})?)\s*[:：]\s*(?=.*[\u3400-\u9fff])""",
+  );
+  static String dialogue(String line) => line.replaceFirst(_label, '');
+  String? _speaker;
   static const maxWaitMs = 460;
   static final _noise = RegExp(
     r'(?<![0-9])[.．]|[.．](?![0-9])|[^\p{L}\p{N}.．]',
@@ -19,11 +26,12 @@ final class CaptionDecision {
 
   void reset() {
     _votes.clear();
+    _speaker = null;
     _anchor = _spoken = null;
     _samples = _blanks = 0;
   }
 
-  static bool _related(String a, String b) {
+  static bool _related(String a, String b, bool sameStrokes) {
     if (a == b) return true;
     final shorter = a.length < b.length ? a.length : b.length;
     if (shorter < 4 || shorter > 100) return false;
@@ -31,7 +39,7 @@ final class CaptionDecision {
     if (b.startsWith(a)) return false;
     String meaning(String s) => _meaning.allMatches(s).map((m) => m[0]).join();
     if (meaning(a) != meaning(b)) return false;
-    final limit = (shorter ~/ 3).clamp(1, 5);
+    final limit = (shorter ~/ (sameStrokes ? 2 : 3)).clamp(1, 5);
     if ((a.length - b.length).abs() > limit) return false;
     final cost = List.generate(b.length + 1, (i) => i);
     for (int i = 1; i <= a.length; i++) {
@@ -51,10 +59,31 @@ final class CaptionDecision {
   // Returns a completed line or null while waiting / already spoken.
   String? observe(String text, double confidence, {bool sameStrokes = false}) {
     _blanks = 0;
-    final key = _key(text);
+    final label = _label.firstMatch(text);
+    final speaker = label?.group(1)?.toLowerCase();
+    var key = _key(text.substring(label?.end ?? 0));
     final anchor = _anchor;
-    final related = anchor != null && (sameStrokes || _related(anchor, key));
+    // Also tolerate a dropped colon after a previously identified name.
+    if (speaker == null && _speaker != null && anchor != null) {
+      final prefix = _key(_speaker!);
+      if (key == '$prefix$anchor') key = anchor;
+    }
+    final differentSpeaker =
+        speaker != null && _speaker != null && speaker != _speaker;
+    // A static background can produce the same white profile across a
+    // speaker change. Once spoken, require textual evidence as well.
+    final related =
+        anchor != null &&
+        !differentSpeaker &&
+        (_related(anchor, key, sameStrokes) ||
+            (sameStrokes && _spoken == null) ||
+            (_spoken != null &&
+                _speaker != null &&
+                speaker == null &&
+                key.length >= 4 &&
+                anchor.endsWith(key)));
     if (related && _spoken != null) {
+      _speaker ??= speaker;
       return null;
     }
     String? prior;
@@ -62,11 +91,14 @@ final class CaptionDecision {
       prior = flush();
       reset();
     }
+    _speaker ??= speaker;
     _anchor ??= key;
     final vote = _votes[key];
+    final retainLabel =
+        vote != null && label == null && _label.hasMatch(vote.text);
     _votes[key] = (
-      text: text,
-      score: confidence,
+      text: retainLabel ? vote.text : text,
+      score: vote != null && vote.score > confidence ? vote.score : confidence,
       count: (vote?.count ?? 0) + 1,
     );
     _samples++;
@@ -83,16 +115,17 @@ final class CaptionDecision {
 
   String? flush() {
     if (!pending) return null;
-    var best = _votes.values.first;
-    for (final v in _votes.values.skip(1)) {
-      if (v.count > best.count ||
-          (v.count == best.count && v.score >= best.score)) {
+    var best = _votes.entries.first;
+    for (final v in _votes.entries.skip(1)) {
+      if (v.value.count > best.value.count ||
+          (v.value.count == best.value.count &&
+              v.value.score >= best.value.score)) {
         best = v;
       }
     }
     _votes.clear();
-    _spoken = best.text;
-    _anchor = _key(best.text);
-    return best.text;
+    _spoken = best.value.text;
+    _anchor = best.key;
+    return best.value.text;
   }
 }

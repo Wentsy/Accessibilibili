@@ -1,3 +1,4 @@
+import 'caption_decision.dart';
 import 'caption_overlay.dart';
 
 enum CaptionPass { normal, white, color }
@@ -68,7 +69,7 @@ final class CaptionScan {
 
   bool shouldAppend(int now, String text) {
     final follow = _short && now - _lastSpeech <= 1200;
-    _short = text.length <= 12;
+    _short = CaptionDecision.dialogue(text).length <= 12;
     _lastSpeech = now;
     return follow;
   }

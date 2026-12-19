@@ -774,9 +774,11 @@ private enum CaptionVision {
           "inputBiasVector": CIVector(x: bias, y: bias, z: bias, w: 0)
         ])
     }
-    // Enlarge small source glyphs before Vision segmentation. Limit normal
-    // scans to the existing pixel budget and keep retries in a narrow band.
-    let normalScale = min(1.5, 960 / bounds.width)
+    // Keep 720p glyphs intact. A tracked strip is cheaper than a wide
+    // survey, so preserve more detail there on higher-resolution sources.
+    let widthLimit: CGFloat = strip.height <= bounds.height * 0.25 ? 1440 : 1280
+    let normalScale = bounds.width < 960 ? min(1.5, 960 / bounds.width)
+                                         : min(1, widthLimit / bounds.width)
     let scale = pass != .normal ? min(2, 1728 / bounds.width) : normalScale
     var cropped = band.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
     // Sharpen only the enlarged verification strip, leaving normal OCR intact.

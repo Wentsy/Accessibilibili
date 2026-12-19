@@ -2,6 +2,32 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_decision.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('missing speaker label does not repeat the same line', () {
+    final d = CaptionDecision();
+    const line = '这样就不用全靠嘴说了';
+    const labeled = 'Thariq：$line';
+    expect(d.observe(labeled, .9), null);
+    expect(d.observe(line, .95), labeled);
+    for (final text in [line, labeled, 'Thariq $line', '不用全靠嘴说了', labeled]) {
+      expect(d.observe(text, .95), null);
+      expect(d.flush(), null);
+    }
+    expect(d.observe('Thariq：它能看整段录像', .9, sameStrokes: true), null);
+    expect(d.flush(), 'Thariq：它能看整段录像');
+  });
+
+  test('keep explicit speaker changes, short answers and English terms', () {
+    final d = CaptionDecision();
+    expect(d.observe('Lauren：对', .9), 'Lauren：对');
+    expect(d.observe('对', .95), null);
+    expect(d.observe('Thariq: 对', .95, sameStrokes: true), 'Thariq: 对');
+    expect(d.observe('你可以告诉 Agents', .95), null);
+    expect(d.observe('Lauren：你可以告诉 Agents', .85), 'Lauren：你可以告诉 Agents');
+    expect(d.observe('你可以告诉 Agents', .95), null);
+    d.reset();
+    expect(d.observe('Lauren：对', .9), 'Lauren：对');
+  });
+
   test('choose later consensus before speaking, never repeat six variants', () {
     final d = CaptionDecision();
     expect(d.observe('我得找高人指占兩下', .59), null);

@@ -3,6 +3,12 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a speaker name does not make a short response interruptible', () {
+    final scan = CaptionScan();
+    expect(scan.shouldAppend(0, 'Thariq：它能看整段录像'), false);
+    expect(scan.shouldAppend(450, 'Lauren：对'), true);
+  });
+
   test('choose one reading before speech, rejecting clipped alternatives', () {
     expect(CaptionInk.choose('同行的作口', 0.65, '同行的作品', 0.92), '同行的作品');
     expect(CaptionInk.choose('同行的作品', 0.95, '同行的作口', 0.65), '同行的作品');
