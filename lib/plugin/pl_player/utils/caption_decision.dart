@@ -14,13 +14,18 @@ final class CaptionDecision {
     r'(?<![0-9])[.．]|[.．](?![0-9])|[^\p{L}\p{N}.．]',
     unicode: true,
   );
-  static final _meaning = RegExp(r'[.．0-9０-９一二三四五六七八九十不沒没無无未非別别]');
+  static final _number = RegExp(r'[.．0-9０-９〇零一二两兩三四五六七八九十百千万萬亿億]');
+  static final _meaning = RegExp('${_number.pattern}|[不沒没無无未非別别]');
   static String _key(String value) =>
       value.toLowerCase().replaceAll(_noise, '');
   final _votes = <String, ({String text, double score, int count})>{};
   // Keep observations for one visible turn, independent of the OCR pass.
   // Do not let fuzzy matches chain across successive dialogue.
   final _variants = <String>{};
+  // Bind disagreements to this visible line, never to a global word list.
+  final _outvoted = <String>{};
+  int? _extensionStart;
+  double? _rowY;
   String? _anchor;
   String? _spoken;
   int _blanks = 0;
@@ -31,6 +36,9 @@ final class CaptionDecision {
   void reset() {
     _votes.clear();
     _variants.clear();
+    _outvoted.clear();
+    _extensionStart = null;
+    _rowY = null;
     _speaker = null;
     _anchor = _spoken = null;
     _samples = _blanks = 0;
@@ -162,13 +170,16 @@ final class CaptionDecision {
         _key(body.split(_boundary).last) == part;
   }
 
-  // A glyph substitution is not the same as inserting a negation. Wait for
-  // a third vote only when the rest of a long line agrees exactly.
+  // Compare equal-length observations differing at one Han glyph.
+  // Exclude numbers, Latin names and inserted or deleted negations.
   static bool _ambiguous(String a, String b) {
-    if (a.length < 6 || a.length != b.length) return false;
+    if (a.length < 6 || a.length > 100 || a.length != b.length) return false;
     for (var i = 0; i < a.length; i++) {
       if (a[i] == b[i]) continue;
-      return ((a[i] == '不' && b[i] == '个') || (a[i] == '个' && b[i] == '不')) &&
+      return _han.hasMatch(a[i]) &&
+          _han.hasMatch(b[i]) &&
+          !_number.hasMatch(a[i]) &&
+          !_number.hasMatch(b[i]) &&
           a.substring(i + 1) == b.substring(i + 1);
     }
     return false;
@@ -185,24 +196,32 @@ final class CaptionDecision {
       _samples == 2 &&
       _ambiguous(_votes.keys.first, _votes.keys.last);
 
-  // When OCR leaves a space in the middle of a Chinese word, compare
-  // against the complete line instead of treating it as a new speaker.
-  static bool _hole(String full, String text) {
-    if (full.length < 6) return false;
-    final parts = dialogue(text).trim().split(RegExp(r'\s+'));
-    if (parts.length != 2) return false;
-    final a = _key(parts.first), b = _key(parts.last);
-    return a.isNotEmpty &&
-        b.isNotEmpty &&
-        full.length == a.length + b.length + 1 &&
-        full.startsWith(a) &&
-        full.endsWith(b) &&
-        _han.hasMatch(full[a.length]) &&
-        (!_meaning.hasMatch(full[a.length]) ||
-            (full[a.length] == '一' && (b == '会' || b == '會')));
+  // Require a real gap at the missing glyph, with identical text on both
+  // sides. A numeral can disappear at a previously seen crop boundary;
+  // otherwise preserve quantities and negations as potential new speech.
+  bool _hole(String full, String text, {bool sameStrokes = false}) {
+    if (full.length < 6 || full.length > 100) return false;
+    final body = dialogue(text).trim();
+    final short = _key(body);
+    if (short.length + 1 != full.length) return false;
+    for (final gap in _space.allMatches(body)) {
+      final i = _key(body.substring(0, gap.start)).length;
+      if (i == 0 || i >= short.length || !_han.hasMatch(full[i])) continue;
+      if (_meaning.hasMatch(full[i]) &&
+          !(_number.hasMatch(full[i]) && (_extensionStart == i || sameStrokes)))
+        continue;
+      if (full.replaceRange(i, i + 1, '') == short) return true;
+    }
+    return false;
   }
 
-  bool sameReading(String text) {
+  static final _space = RegExp(r'\s+');
+
+  bool sameReading(
+    String text, {
+    bool sameStrokes = false,
+    bool changedTranslation = false,
+  }) {
     final anchor = _anchor;
     if (anchor == null || _blanks != 0) return false;
     final speaker = _label.firstMatch(text)?.group(1)?.toLowerCase();
@@ -219,18 +238,31 @@ final class CaptionDecision {
                 _question.hasMatch(prior) &&
                 _tail(text, anchor))))
       return true;
-    if (_hole(anchor, text)) return true;
+    if (changedTranslation && !sameStrokes && _ambiguous(anchor, key))
+      return false;
+    if (_hole(anchor, text, sameStrokes: sameStrokes)) return true;
+    if (_spoken == null &&
+        prior != null &&
+        _hole(key, prior, sameStrokes: sameStrokes))
+      return true;
+    if (_outvoted.contains(key)) return true;
     if (_spoken != null) return _fragment(anchor, key);
     return (anchor.length >= 4 && key.startsWith(anchor)) ||
         _ambiguous(anchor, key);
   }
 
   // Returns a completed line or null while waiting / already spoken.
-  String? observe(String text, double confidence, {bool sameStrokes = false}) {
-    final same = sameReading(text);
+  String? observe(
+    String text,
+    double confidence, {
+    bool sameStrokes = false,
+    double? rowY,
+  }) {
+    final moved = rowY != null && _rowY != null && (rowY - _rowY!).abs() > .06;
+    final same = !moved && sameReading(text, sameStrokes: sameStrokes);
     _blanks = 0;
 
-    final visualMatch = sameStrokes && matchesVisibleDialogue(text);
+    final visualMatch = !moved && sameStrokes && matchesVisibleDialogue(text);
     if (visualMatch && _spoken != null) return null;
     final label = _label.firstMatch(text);
     final speaker = label?.group(1)?.toLowerCase();
@@ -244,7 +276,8 @@ final class CaptionDecision {
     if (same &&
         anchor != null &&
         _spoken == null &&
-        _tail(_votes[anchor]?.text ?? '', key)) {
+        (_tail(_votes[anchor]?.text ?? '', key) ||
+            _hole(anchor, text, sameStrokes: sameStrokes))) {
       return flush();
     }
     // A clipped question may have been spoken without its label. Keep
@@ -266,8 +299,12 @@ final class CaptionDecision {
         anchor != null &&
         _spoken == null &&
         key.length > anchor.length &&
-        (key.startsWith(anchor) || _tail(text, anchor))) {
+        (key.startsWith(anchor) ||
+            _tail(text, anchor) ||
+            _hole(key, _votes[anchor]?.text ?? '', sameStrokes: sameStrokes))) {
+      _extensionStart = key.startsWith(anchor) ? anchor.length : null;
       _votes.clear();
+      _samples = 1;
       _anchor = key;
       _speaker = speaker;
       _votes[key] = (text: text, score: confidence, count: 1);
@@ -279,6 +316,7 @@ final class CaptionDecision {
     // speaker change. Once spoken, require textual evidence as well.
     final related =
         anchor != null &&
+        (!moved || anchor == key) &&
         (!differentSpeaker || visualMatch || same) &&
         (same ||
             visualMatch ||
@@ -306,6 +344,7 @@ final class CaptionDecision {
       reset();
     }
     _speaker ??= speaker;
+    _rowY ??= rowY;
     _anchor ??= key;
     final vote = _votes[key];
     final retainLabel =
@@ -354,6 +393,11 @@ final class CaptionDecision {
     _anchor = best.key;
     for (final key in _votes.keys) {
       _remember(key);
+      // Remember losing spellings only when two independent reads support
+      // the winner. Do not infer another substitution from an alias.
+      if (best.value.count >= 2 && _ambiguous(best.key, key)) {
+        _outvoted.add(key);
+      }
     }
     _votes.clear();
     return best.value.text;

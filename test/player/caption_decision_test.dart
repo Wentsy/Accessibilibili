@@ -2,6 +2,77 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_decision.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('learn a conflicting glyph anywhere in the current Chinese line', () {
+    for (final pair in [
+      ('這是今天的直撥內容', '這是今天的直播內容'),
+      ('我们马上去火车站台', '我们马上去火车站吧'),
+      ('視訊畫面現在不清晰', '視訊畫面現在很清晰'),
+      ('開放新的語音工能', '開放新的語音功能'),
+    ]) {
+      final d = CaptionDecision();
+      final (wrong, right) = pair;
+      expect(d.observe(wrong, .98, rowY: .15), null);
+      expect(d.observe(right, .80, rowY: .16), null);
+      expect(d.needsTieBreak, true);
+      expect(d.observe(right, .82, rowY: .15), right);
+      expect(d.observe(wrong, .98, rowY: .15), null);
+      expect(d.flush(), null);
+      d.reset();
+      expect(d.observe(wrong, .98, rowY: .15), null);
+      expect(d.observe(wrong, .98, rowY: .15), wrong);
+    }
+  });
+  test('a timeout uses confidence without speaking both spellings', () {
+    final d = CaptionDecision();
+    d.observe('字幕顯示在這理', .89);
+    d.observe('字幕顯示在這裡', .97);
+    expect(d.needsTieBreak, true);
+    expect(d.flush(), '字幕顯示在這裡');
+    expect(d.flush(), null);
+  });
+  test('different rows and parallel translation changes separate turns', () {
+    final d = CaptionDecision();
+    d.observe('我們今天去台北', .94, rowY: .15);
+    expect(d.sameReading('我們明天去台北', changedTranslation: true), false);
+    expect(d.observe('我們明天去台北', .93, rowY: .36), '我們今天去台北');
+    expect(d.flush(), '我們明天去台北');
+  });
+  test('quantities, a new speaker and a deleted negation survive', () {
+    for (final pair in [
+      ('現在是第三個問題', '現在是第四個問題'),
+      ('目前影片長度15分鐘', '目前影片長度16分鐘'),
+      ('我們明天不會過去', '我們明天 會過去'),
+      ('Alice: 我們今天見面', 'James: 我們明天見面'),
+    ]) {
+      final d = CaptionDecision();
+      d.observe(pair.$1, .9);
+      expect(d.observe(pair.$2, .9), pair.$1);
+      expect(d.flush(), pair.$2);
+    }
+  });
+  test('prefer full dialogue in either order when scanning a word gap', () {
+    const full = '現在要介紹語音功能';
+    const short = '現在要介紹 音功能';
+    for (final first in [true, false]) {
+      final d = CaptionDecision();
+      d.observe(first ? full : short, first ? .72 : .99);
+      final next = d.observe(first ? short : full, first ? .99 : .72);
+      expect(next ?? d.flush(), full);
+      expect(d.observe(short, .99), null);
+      expect(d.flush(), null);
+    }
+  });
+  test('gap at an observed expansion boundary is independent of wording', () {
+    final d = CaptionDecision();
+    d.observe('他還要等上', .95);
+    d.observe('他還要等上三小時', .9);
+    expect(d.flush(), '他還要等上三小時');
+    expect(d.observe('他還要等上 小時', .92), null);
+    expect(d.flush(), null);
+    expect(d.observe('他還要等上四小時', .95), null);
+    expect(d.flush(), '他還要等上四小時');
+  });
+
   test('a trailing fragment cannot outvote a full question', () {
     final d = CaptionDecision();
     const full = '但我能凑个复AI联，对吧？';

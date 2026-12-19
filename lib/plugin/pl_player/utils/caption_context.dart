@@ -319,3 +319,56 @@ final class CaptionRecovery {
     return value;
   }
 }
+
+/// Hold simultaneous rows in display order. Never carry a vote across a
+/// speaker change, a scroll or a new layout. Use the same deadline as one row.
+final class CaptionBlock {
+  final _lines = <CaptionDecision>[];
+  final _ready = <String?>[];
+  final _positions = <double>[];
+
+  bool get pending => _lines.isNotEmpty;
+  bool get needsTieBreak => _lines.any((line) => line.needsTieBreak);
+
+  bool accepts(List<CaptionRow> rows) {
+    if (rows.length != _lines.length) return false;
+    for (var i = 0; i < rows.length; i++) {
+      if ((rows[i].y - _positions[i]).abs() > rows[i].height * .5 ||
+          !_lines[i].sameReading(rows[i].text))
+        return false;
+    }
+    return true;
+  }
+
+  void reset() {
+    _lines.clear();
+    _ready.clear();
+    _positions.clear();
+  }
+
+  List<String> flush() {
+    final result = <String>[];
+    for (var i = 0; i < _lines.length; i++) {
+      final line = _ready[i] ?? _lines[i].flush();
+      if (line != null) result.add(line);
+    }
+    reset();
+    return result;
+  }
+
+  List<String>? observe(List<CaptionRow> rows, Map<double, double> scores) {
+    assert(rows.length > 1 && (!pending || accepts(rows)));
+    if (!pending) {
+      for (final row in rows) {
+        _lines.add(CaptionDecision());
+        _ready.add(null);
+        _positions.add(row.y);
+      }
+    }
+    for (var i = 0; i < rows.length; i++) {
+      final row = rows[i];
+      _ready[i] ??= _lines[i].observe(row.text, scores[row.y] ?? 0);
+    }
+    return _ready.contains(null) ? null : flush();
+  }
+}

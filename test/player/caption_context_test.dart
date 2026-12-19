@@ -6,6 +6,43 @@ import 'package:flutter_test/flutter_test.dart';
 void main() {
   CaptionRow row(String text, [double y = .25, double height = .13]) =>
       (text: text, y: y, height: height);
+  test(
+    'vote independently across Chinese dialogue and mixed-language rows',
+    () {
+      final b = CaptionBlock();
+      List<CaptionRow> rows(String first, String second) => [
+        row(first, .36),
+        row(second, .15),
+      ];
+      final a = rows('我們現在來看新開', 'AI 字幕朗讀功能');
+      final v = rows('我們現在來看新聞', 'AI 字幕朗讀功熊');
+      final c = rows('我們現在來看新聞', 'AI 字幕朗讀功能');
+      expect(b.observe(a, {.36: .98, .15: .85}), null);
+      expect(b.accepts(v), true);
+      expect(b.observe(v, {.36: .86, .15: .98}), null);
+      expect(b.needsTieBreak, true);
+      expect(b.observe(c, {.36: .81, .15: .76}), ['我們現在來看新聞', 'AI 字幕朗讀功能']);
+      expect(b.pending, false);
+    },
+  );
+  test('keep short replies on layout changes and discard votes on seek', () {
+    final b = CaptionBlock();
+    final rows = [row('請問這裡有人嗎', .35), row('有', .16)];
+    expect(b.observe(rows, {}), null);
+    expect(b.accepts([row('下一句話')]), false);
+    expect(b.accepts([row('請問這裡有人嗎', .22), row('有', .09)]), false);
+    expect(b.flush(), ['請問這裡有人嗎', '有']);
+    b.observe(rows, {});
+    b.reset();
+    expect(b.flush(), []);
+  });
+  test('different digits and speakers must close the old block', () {
+    final b = CaptionBlock();
+    final rows = [row('Ada: 我今天搭飛機', .4), row('航班編號是123', .2)];
+    b.observe(rows, {});
+    expect(b.accepts([rows.first, row('航班編號是124', .2)]), false);
+    expect(b.accepts([row('Bob: 我今天搭飛機', .4), rows.last]), false);
+  });
   final echo = CaptionEcho();
   setUp(echo.reset);
   test('weak centered Chinese needs two independent matching frames', () {

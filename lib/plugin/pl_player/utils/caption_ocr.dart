@@ -73,6 +73,7 @@ final class CaptionOcr {
 
   final _ink = CaptionInk();
   final _decision = CaptionDecision();
+  final _block = CaptionBlock();
   Timer? _deadline;
   String? _previous;
   CaptionBand _band = CaptionBand();
@@ -94,6 +95,7 @@ final class CaptionOcr {
     _deadline?.cancel();
     _deadline = null;
     _decision.reset();
+    _block.reset();
     _history.reset();
     _echo.reset();
     _english.resetSamples();
@@ -229,12 +231,12 @@ final class CaptionOcr {
           }
         }
       }
-      final stable = _ink.stabilize(
-        selected,
-        profile,
-        left: left,
-        right: right,
-      );
+      _ink.stabilize(selected, profile, left: left, right: right);
+      if (_block.pending && !_block.accepts(selected)) {
+        _deadline?.cancel();
+        _deadline = null;
+        _deliver(_block.flush());
+      }
       String? ready;
       if (selected.isEmpty) {
         ready = _decision.blank();
@@ -246,7 +248,11 @@ final class CaptionOcr {
         if (stableDialogue) _record('stable-dialogue');
         if (_english.newChineseTurn &&
             !stableDialogue &&
-            !_decision.sameReading(row.text)) {
+            !_decision.sameReading(
+              row.text,
+              sameStrokes: _ink.sameStrokes,
+              changedTranslation: true,
+            )) {
           final prior = _decision.flush();
           if (prior != null) _deliver([prior]);
           _deadline?.cancel();
@@ -259,19 +265,28 @@ final class CaptionOcr {
           row.text,
           scores[row.y] ?? 0,
           sameStrokes: _ink.sameStrokes,
+          rowY: row.y,
         );
       } else {
         final prior = _decision.flush();
-        if (prior != null) _deliver([prior]);
+        if (prior != null) {
+          _deliver([prior]);
+          _deadline?.cancel();
+          _deadline = null;
+        }
         _decision.reset();
-        _deliver(stable);
+        final block = _block.observe(selected, scores);
+        if (block != null) _deliver(block);
       }
-      if (!_decision.pending || ready != null || _decision.needsTieBreak) {
+      final confirm = _decision.needsTieBreak || _block.needsTieBreak;
+      final pending = _decision.pending || _block.pending;
+      if (confirm) _record('confirm-glyph');
+      if (!pending || ready != null || confirm) {
         _deadline?.cancel();
         _deadline = null;
       }
       if (ready != null) _deliver([ready]);
-      if (_decision.pending) {
+      if (pending) {
         _deadline ??= Timer(
           Duration(
             milliseconds: _decision.waitingForQuestion
@@ -282,8 +297,10 @@ final class CaptionOcr {
             _deadline = null;
             if (!current()) {
               _decision.reset();
+              _block.reset();
               return;
             }
+            if (_block.pending) _deliver(_block.flush());
             final best = _decision.flush();
             if (best != null) _deliver([best]);
           },
