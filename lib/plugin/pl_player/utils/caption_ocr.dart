@@ -244,7 +244,9 @@ final class CaptionOcr {
         final stableDialogue =
             _ink.sameStrokes && _decision.matchesVisibleDialogue(row.text);
         if (stableDialogue) _record('stable-dialogue');
-        if (_english.newChineseTurn && !stableDialogue) {
+        if (_english.newChineseTurn &&
+            !stableDialogue &&
+            !_decision.sameReading(row.text)) {
           final prior = _decision.flush();
           if (prior != null) _deliver([prior]);
           _deadline?.cancel();
@@ -264,14 +266,18 @@ final class CaptionOcr {
         _decision.reset();
         _deliver(stable);
       }
-      if (!_decision.pending || ready != null) {
+      if (!_decision.pending || ready != null || _decision.needsTieBreak) {
         _deadline?.cancel();
         _deadline = null;
       }
       if (ready != null) _deliver([ready]);
       if (_decision.pending) {
         _deadline ??= Timer(
-          const Duration(milliseconds: CaptionDecision.maxWaitMs),
+          Duration(
+            milliseconds: _decision.waitingForQuestion
+                ? 800
+                : CaptionDecision.maxWaitMs,
+          ),
           () {
             _deadline = null;
             if (!current()) {

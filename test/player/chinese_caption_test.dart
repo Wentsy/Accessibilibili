@@ -5,6 +5,18 @@ import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('resume a short question after one missing OCR sample', () {
+    final h = CaptionHistory(ocr: true);
+    expect(h.update(['你懂吧？'], confirmed: true), '你懂吧？');
+    expect(h.update([]), null);
+    expect(h.update(['你懂吧？就是…'], confirmed: true), '就是…');
+    expect(h.continuation, true);
+    h.reset();
+    h.update(['你懂吧？'], confirmed: true);
+    h.update([]);
+    h.update([]);
+    expect(h.update(['你懂吧？就是…'], confirmed: true), '你懂吧？就是…');
+  });
   test('OCR stabilizes alternating spellings independently for each row', () {
     for (final pair in [
       ['我得找高人指点两下', '我得找高人指占两下'],

@@ -53,7 +53,10 @@ final class CaptionEcho {
             (e) =>
                 (speaker.isEmpty ||
                     e.speaker.isEmpty ||
-                    speaker == e.speaker) &&
+                    speaker == e.speaker ||
+                    (e.body == body &&
+                        now - e.time <= 2000 &&
+                        CaptionDecision.similarLabel(speaker, e.speaker))) &&
                 ((e.body == body &&
                         (body.length >= 6 || now - e.time <= 1500)) ||
                     (e.time > _turnStart &&

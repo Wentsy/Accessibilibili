@@ -229,7 +229,22 @@ final class CaptionHistory {
     }
     final text = rows.values.join('。');
     var overlap = 0;
-    if (gap == 0 && previous.isNotEmpty) {
+    // One missed frame can hide an expansion of a short question. Require
+    // the entire question before the punctuation to match, not just a prefix.
+    final resumedQuestion =
+        gap == 1 &&
+        single &&
+        confirmed &&
+        previous.length >= 2 &&
+        previous.length <= 3 &&
+        text.contains(RegExp('[?？]')) &&
+        _ocrSymbol
+                .allMatches(_foldWidth(text.split(RegExp('[?？]')).first))
+                .map((m) => m[0]!)
+                .join()
+                .toLowerCase() ==
+            previous;
+    if ((gap == 0 || resumedQuestion) && previous.isNotEmpty) {
       if (key.startsWith(previous)) {
         overlap = previous.length;
       } else if (single) {

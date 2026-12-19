@@ -59,6 +59,15 @@ void main() {
     expect(read('我們明天去北京', 1000), '我們明天去北京');
     expect(read('我們明天去北京', 1500), isNull);
   });
+  test(
+    'noisy speaker after a layout reset is still the same recent speech',
+    () {
+      read('Thariq：我和 Lauren', 0);
+      expect(read('Tharig：我和Lauren', 550), null);
+      expect(read('Lauren：我和 Lauren', 1100), 'Lauren：我和 Lauren');
+      expect(read('Tharig：另一個問題', 1600), 'Tharig：另一個問題');
+    },
+  );
   test('reflow does not repeat a sentence in either direction', () {
     read('今天我們。來看新聞', 0);
     expect(read('今天我們來看新聞', 300), isNull);

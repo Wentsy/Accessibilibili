@@ -111,7 +111,7 @@ final class CaptionDecision {
     if (speaker != null &&
         original != null &&
         speaker != original &&
-        !_similarLabel(speaker, original))
+        !similarLabel(speaker, original))
       return false;
     var a = anchor;
     var b = _key(text.substring(label?.end ?? 0));
@@ -131,12 +131,12 @@ final class CaptionDecision {
     final prefix = _initialName.firstMatch(body)?.group(0);
     if (prefix == null) return body;
     final name = _key(label);
-    return prefix == name || _similarLabel(prefix, name)
+    return prefix == name || similarLabel(prefix, name)
         ? body.substring(prefix.length)
         : body;
   }
 
-  static bool _similarLabel(String a, String b) {
+  static bool similarLabel(String a, String b) {
     if (a == b) return true;
     if (a.length < 5 || b.length < 5 || (a.length - b.length).abs() > 1)
       return false;
@@ -148,9 +148,88 @@ final class CaptionDecision {
         b.substring(i + (b.length >= a.length ? 1 : 0));
   }
 
+  static final _questionMark = RegExp(r'[?？]');
+  static final _question = RegExp(r'[?？]\s*$');
+  static final _boundary = RegExp(r'[,，、\s]+');
+
+  // A short question may be the last box of a longer sentence. Require a
+  // visible separator so an unrelated short reply is not lost.
+  static bool _tail(String full, String part) {
+    if (part.length < 2 || part.length > 3 || !_question.hasMatch(full))
+      return false;
+    final body = dialogue(full);
+    return _key(body).length >= part.length + 4 &&
+        _key(body.split(_boundary).last) == part;
+  }
+
+  // A glyph substitution is not the same as inserting a negation. Wait for
+  // a third vote only when the rest of a long line agrees exactly.
+  static bool _ambiguous(String a, String b) {
+    if (a.length < 6 || a.length != b.length) return false;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      return ((a[i] == '不' && b[i] == '个') || (a[i] == '个' && b[i] == '不')) &&
+          a.substring(i + 1) == b.substring(i + 1);
+    }
+    return false;
+  }
+
+  bool get waitingForQuestion =>
+      _anchor != null &&
+      _anchor!.length <= 3 &&
+      _votes.isNotEmpty &&
+      _question.hasMatch(_votes.values.first.text);
+
+  bool get needsTieBreak =>
+      _votes.length == 2 &&
+      _samples == 2 &&
+      _ambiguous(_votes.keys.first, _votes.keys.last);
+
+  // When OCR leaves a space in the middle of a Chinese word, compare
+  // against the complete line instead of treating it as a new speaker.
+  static bool _hole(String full, String text) {
+    if (full.length < 6) return false;
+    final parts = dialogue(text).trim().split(RegExp(r'\s+'));
+    if (parts.length != 2) return false;
+    final a = _key(parts.first), b = _key(parts.last);
+    return a.isNotEmpty &&
+        b.isNotEmpty &&
+        full.length == a.length + b.length + 1 &&
+        full.startsWith(a) &&
+        full.endsWith(b) &&
+        _han.hasMatch(full[a.length]) &&
+        (!_meaning.hasMatch(full[a.length]) ||
+            (full[a.length] == '一' && (b == '会' || b == '會')));
+  }
+
+  bool sameReading(String text) {
+    final anchor = _anchor;
+    if (anchor == null || _blanks != 0) return false;
+    final speaker = _label.firstMatch(text)?.group(1)?.toLowerCase();
+    if (speaker != null &&
+        _speaker != null &&
+        !similarLabel(speaker, _speaker!))
+      return false;
+    final key = _key(dialogue(text));
+    if (key == anchor) return true;
+    final prior = _spoken ?? _votes[anchor]?.text;
+    if (prior != null &&
+        (_tail(prior, key) ||
+            (_spoken == null &&
+                _question.hasMatch(prior) &&
+                _tail(text, anchor))))
+      return true;
+    if (_hole(anchor, text)) return true;
+    if (_spoken != null) return _fragment(anchor, key);
+    return (anchor.length >= 4 && key.startsWith(anchor)) ||
+        _ambiguous(anchor, key);
+  }
+
   // Returns a completed line or null while waiting / already spoken.
   String? observe(String text, double confidence, {bool sameStrokes = false}) {
+    final same = sameReading(text);
     _blanks = 0;
+
     final visualMatch = sameStrokes && matchesVisibleDialogue(text);
     if (visualMatch && _spoken != null) return null;
     final label = _label.firstMatch(text);
@@ -162,14 +241,47 @@ final class CaptionDecision {
       final prefix = _key(_speaker!);
       if (key == '$prefix$anchor') key = anchor;
     }
+    if (same &&
+        anchor != null &&
+        _spoken == null &&
+        _tail(_votes[anchor]?.text ?? '', key)) {
+      return flush();
+    }
+    // A clipped question may have been spoken without its label. Keep
+    // history aligned so a later expansion only appends the missing words.
+    if (_spoken != null &&
+        _speaker == null &&
+        speaker != null &&
+        anchor != null &&
+        anchor.length >= 2 &&
+        anchor.length <= 3 &&
+        key.length > anchor.length &&
+        key.startsWith(anchor) &&
+        _question.hasMatch(_spoken!) &&
+        _key(dialogue(text).split(_questionMark).first) == anchor) {
+      text = dialogue(text);
+    }
+    // Promote the complete observation before sending a fragment to speech.
+    if (same &&
+        anchor != null &&
+        _spoken == null &&
+        key.length > anchor.length &&
+        (key.startsWith(anchor) || _tail(text, anchor))) {
+      _votes.clear();
+      _anchor = key;
+      _speaker = speaker;
+      _votes[key] = (text: text, score: confidence, count: 1);
+      return null;
+    }
     final differentSpeaker =
         speaker != null && _speaker != null && speaker != _speaker;
     // A static background can produce the same white profile across a
     // speaker change. Once spoken, require textual evidence as well.
     final related =
         anchor != null &&
-        (!differentSpeaker || visualMatch) &&
-        (visualMatch ||
+        (!differentSpeaker || visualMatch || same) &&
+        (same ||
+            visualMatch ||
             (_spoken != null && _known(anchor, key)) ||
             _related(anchor, key, sameStrokes) ||
             (_spoken == null &&
@@ -205,7 +317,13 @@ final class CaptionDecision {
     );
     _samples++;
     if (prior != null) return prior;
-    if (key.length < 4 || vote != null || _samples >= 3) return flush();
+    final possibleTail =
+        key.length >= 2 &&
+        key.length <= 3 &&
+        _question.hasMatch(text) &&
+        _han.hasMatch(key);
+    if ((key.length < 4 && !possibleTail) || vote != null || _samples >= 3)
+      return flush();
     return null;
   }
 

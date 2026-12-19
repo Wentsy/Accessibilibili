@@ -2,6 +2,86 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_decision.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('a trailing fragment cannot outvote a full question', () {
+    final d = CaptionDecision();
+    const full = '但我能凑个复AI联，对吧？';
+    expect(d.observe(full, .74), null);
+    expect(d.observe('对吧？', .99), full);
+    expect(d.flush(), null);
+  });
+
+  test('a late label does not replay an already spoken question', () {
+    final d = CaptionDecision();
+    expect(d.observe('你懂吧？', .9), null);
+    expect(d.observe('你懂吧？', .9), '你懂吧？');
+    expect(d.observe('Thariq：你懂吧？就是•', .9), null);
+    expect(d.flush(), '你懂吧？就是•');
+  });
+
+  test('same sentence with a one-letter label error needs no pixel match', () {
+    for (final body in [
+      '我和 Lauren',
+      '我觉得Lauren负责的是',
+      '她也知道怎么帮你',
+      '我聊过挺多跟你一样的创作者',
+    ]) {
+      final d = CaptionDecision();
+      final sent = <String>[];
+      for (final label in ['Tharig', 'Thariq', 'Tharia', 'Thariq']) {
+        final value = d.observe('$label：$body', .9);
+        if (value != null) sent.add(value);
+      }
+      expect(d.flush(), null);
+      expect(sent.map(CaptionDecision.dialogue), [body]);
+      d.observe('Lauren：$body', .9);
+      expect(d.flush(), 'Lauren：$body');
+    }
+  });
+
+  test('short trailing box can precede and follow the complete subtitle', () {
+    for (final full in ['但我能凑个复AI联， 对吧？', 'Tharig： 越做越泄气 对吧？']) {
+      final d = CaptionDecision();
+      expect(d.observe('对吧？', .99), null);
+      expect(d.waitingForQuestion, true);
+      expect(d.sameReading(full), true);
+      expect(d.observe(full, .8), null);
+      expect(d.flush(), full);
+      expect(d.observe('对吧？', .99), null);
+      expect(d.flush(), null);
+      if (full.startsWith('Tharig')) {
+        expect(d.observe('越做越泄气', .9), null);
+        expect(d.flush(), null);
+      }
+      d.blank();
+      d.blank();
+      expect(d.observe('对吧？', .9), null);
+      expect(d.blank(), '对吧？');
+    }
+  });
+
+  test('join clipped beginning before delivery, ignore a later OCR hole', () {
+    final d = CaptionDecision();
+    expect(d.observe('Tharia：我刚才旁听了', .95), null);
+    expect(d.observe('我刚才旁听了一会', .85), null);
+    expect(d.flush(), '我刚才旁听了一会');
+    expect(d.observe('Thariq：我刚才旁听了 会', .9), null);
+    expect(d.flush(), null);
+    expect(d.observe('Tharig：提个建议啊', .9), null);
+    expect(d.flush(), 'Tharig：提个建议啊');
+  });
+
+  test('resolve a single confused glyph without muting real negation', () {
+    final d = CaptionDecision();
+    expect(d.observe('你到底想做不啥？', .96), null);
+    expect(d.observe('你到底想做个啥？', .84), null);
+    expect(d.needsTieBreak, true);
+    expect(d.observe('你到底想做个啥？', .9), '你到底想做个啥？');
+    expect(d.needsTieBreak, false);
+    expect(d.observe('我今天想去上班', .95), null);
+    expect(d.observe('我今天不想去上班', .95), '我今天想去上班');
+    expect(d.flush(), '我今天不想去上班');
+  });
+
   test('unchanged subtitle with a noisy speaker name is read once', () {
     final d = CaptionDecision();
     const line = 'Thariq：我刚才旁听了一会';
