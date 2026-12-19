@@ -17,6 +17,9 @@ final class CaptionDecision {
   static String _key(String value) =>
       value.toLowerCase().replaceAll(_noise, '');
   final _votes = <String, ({String text, double score, int count})>{};
+  // Keep observations for one visible turn, independent of the OCR pass.
+  // Do not let fuzzy matches chain across successive dialogue.
+  final _variants = <String>{};
   String? _anchor;
   String? _spoken;
   int _blanks = 0;
@@ -26,9 +29,47 @@ final class CaptionDecision {
 
   void reset() {
     _votes.clear();
+    _variants.clear();
     _speaker = null;
     _anchor = _spoken = null;
     _samples = _blanks = 0;
+  }
+
+  void _remember(String key) {
+    if (key.length < 4 ||
+        key.length > 100 ||
+        key == _anchor ||
+        _variants.contains(key))
+      return;
+    if (_variants.length >= 6) _variants.remove(_variants.first);
+    _variants.add(key);
+  }
+
+  static String _meaningOf(String s) =>
+      _meaning.allMatches(s).map((m) => m[0]).join();
+
+  static bool _fragment(String full, String part) {
+    if (part.length < 4 ||
+        part.length >= full.length ||
+        part.length * 2 < full.length)
+      return false;
+    // A reply such as "我願意" following "我不願意" is a new turn.
+    return full.contains(part) && _meaningOf(full) == _meaningOf(part);
+  }
+
+  bool _known(String full, String key) {
+    if (key.startsWith(full) || _meaningOf(full) != _meaningOf(key))
+      return false;
+    if (_variants.contains(key) || _fragment(full, key)) return true;
+    // Compare noisy fragments only with a previously observed exact slice.
+    // Never infer a new alias from an alias with spelling errors.
+    return _variants.any(
+      (v) =>
+          _fragment(full, v) &&
+          v.length >= 6 &&
+          v.length == key.length &&
+          _related(v, key, false),
+    );
   }
 
   static bool _related(String a, String b, bool sameStrokes) {
@@ -37,8 +78,7 @@ final class CaptionDecision {
     if (shorter < 4 || shorter > 100) return false;
     // Preserve appended text and meaningful numbers/negations.
     if (b.startsWith(a)) return false;
-    String meaning(String s) => _meaning.allMatches(s).map((m) => m[0]).join();
-    if (meaning(a) != meaning(b)) return false;
+    if (_meaningOf(a) != _meaningOf(b)) return false;
     final limit = (shorter ~/ (sameStrokes ? 2 : 3)).clamp(1, 5);
     if ((a.length - b.length).abs() > limit) return false;
     final cost = List.generate(b.length + 1, (i) => i);
@@ -75,15 +115,22 @@ final class CaptionDecision {
     final related =
         anchor != null &&
         !differentSpeaker &&
-        (_related(anchor, key, sameStrokes) ||
-            (sameStrokes && _spoken == null) ||
+        ((_spoken != null && _known(anchor, key)) ||
+            _related(anchor, key, sameStrokes) ||
+            (_spoken == null &&
+                (_fragment(anchor, key) || _fragment(key, anchor))) ||
+            (sameStrokes &&
+                _spoken == null &&
+                _meaningOf(anchor) == _meaningOf(key)) ||
             (_spoken != null &&
                 _speaker != null &&
                 speaker == null &&
                 key.length >= 4 &&
+                _meaningOf(anchor) == _meaningOf(key) &&
                 anchor.endsWith(key)));
     if (related && _spoken != null) {
       _speaker ??= speaker;
+      _remember(key);
       return null;
     }
     String? prior;
@@ -117,15 +164,25 @@ final class CaptionDecision {
     if (!pending) return null;
     var best = _votes.entries.first;
     for (final v in _votes.entries.skip(1)) {
+      if (_fragment(v.key, best.key) &&
+          v.value.score >= best.value.score - 0.1) {
+        best = v;
+        continue;
+      }
+      if (_fragment(best.key, v.key) && best.value.score >= v.value.score - 0.1)
+        continue;
       if (v.value.count > best.value.count ||
           (v.value.count == best.value.count &&
               v.value.score >= best.value.score)) {
         best = v;
       }
     }
-    _votes.clear();
     _spoken = best.value.text;
     _anchor = best.key;
+    for (final key in _votes.keys) {
+      _remember(key);
+    }
+    _votes.clear();
     return best.value.text;
   }
 }

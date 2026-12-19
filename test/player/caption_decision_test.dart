@@ -2,6 +2,61 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_decision.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'learn clipped readings and their variants without losing an extension',
+    () {
+      final d = CaptionDecision();
+      const full = '今天跟大家介紹字幕功能';
+      const part = '今天跟大家介紹';
+      expect(d.observe(full, .92), null);
+      expect(d.observe(part, .95), null);
+      expect(d.flush(), full);
+      for (final s in [part, full, '今天跟大冢介紹', full, part, full]) {
+        expect(d.observe(s, .9), null);
+        expect(d.flush(), null);
+      }
+      expect(d.observe('今天跟大家介紹字幕功能的新版本', .9), null);
+      expect(d.flush(), '今天跟大家介紹字幕功能的新版本');
+    },
+  );
+
+  test('remember a weak spelling only for the current dialogue', () {
+    final d = CaptionDecision();
+    const text = '這段字幕有很多文字';
+    const variant = '這斷字慕有很哆文字';
+    expect(d.observe(variant, .5), null);
+    expect(d.observe(text, .95, sameStrokes: true), null);
+    expect(d.flush(), text);
+    expect(d.observe(variant, .7), null);
+    expect(d.flush(), null);
+    d.blank();
+    d.blank();
+    expect(d.observe(variant, .95), null);
+    expect(d.flush(), variant);
+  });
+
+  test('speaker changes, negation and numbers override a fragment match', () {
+    final d = CaptionDecision();
+    for (final s in [
+      'Lauren：今天跟大家介紹字幕功能',
+      'Thariq：今天跟大家介紹',
+      '這個功能不要開啟',
+      '這個功能',
+      '測試第3版的功能',
+      '測試第4版的功能',
+    ]) {
+      expect(d.observe(s, .9), null);
+      expect(d.flush(), s);
+    }
+  });
+
+  test('prefer full text when the first frame was clipped', () {
+    final d = CaptionDecision();
+    expect(d.observe('今天跟大家介紹', .91), null);
+    expect(d.observe('今天跟大家介紹字幕功能', .89), null);
+    expect(d.flush(), '今天跟大家介紹字幕功能');
+  });
+
   test('missing speaker label does not repeat the same line', () {
     final d = CaptionDecision();
     const line = '这样就不用全靠嘴说了';
