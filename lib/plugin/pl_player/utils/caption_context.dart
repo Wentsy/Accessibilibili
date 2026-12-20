@@ -85,6 +85,59 @@ final class CaptionEcho {
       .replaceAll(_noise, '')
       .replaceAll('旳', '的');
 
+  // Compare only against the last accepted source. Require all content
+  // characters (including quantities and negations) to align exactly.
+  static final _particle = RegExp(r'[的旳昀]');
+  static String _core(String line) =>
+      _strokeKey(line).replaceAll(_particle, '');
+
+  bool _covered(String line, String speaker, int now) {
+    final last = _spoken;
+    if (last == null ||
+        last.time <= _turnStart ||
+        last.speaker != speaker ||
+        now - last.time > 4000 ||
+        last.key.length < 9 ||
+        last.original.length > 160 ||
+        line.length < 8 ||
+        line.length > 160)
+      return false;
+    final a = _core(last.original), b = _core(line);
+    if (b.length < 8) return false;
+    if (a == b) return true;
+    // A partial crop ending at punctuation can gain a spurious particle.
+    if (now - last.time > 1600 ||
+        !a.startsWith(b) ||
+        !RegExp(r'[，,]$').hasMatch(line))
+      return false;
+    return _core(last.original.split(_clause).first) == b;
+  }
+
+  // A later frame may recover a leading clause after we already read
+  // the end of the line. Speak only the missing prefix, remember both.
+  static final _separator = RegExp(r'[、，,；;]');
+  String? _missingHead(String line, int now) {
+    final last = _spoken;
+    if (last == null ||
+        last.time <= _turnStart ||
+        last.speaker.isNotEmpty ||
+        now - last.time > 1800 ||
+        last.key.length < 8 ||
+        line.length > 160 ||
+        line.length <= last.key.length ||
+        CaptionDecision.dialogue(line) != line)
+      return null;
+    for (final cut in _separator.allMatches(line)) {
+      if (cut.start < 3 || line.length - cut.end < 8) continue;
+      final tail = line.substring(cut.end).toLowerCase().replaceAll(_noise, '');
+      if (tail == last.key && RegExp(r'[一-鿿]').hasMatch(tail)) {
+        final head = line.substring(0, cut.start).trim();
+        if (head.replaceAll(_noise, '').length >= 3) return head;
+      }
+    }
+    return null;
+  }
+
   bool _sameSource(String line, String key, String speaker, int now) {
     final last = _spoken;
     if (last == null ||
@@ -181,6 +234,7 @@ final class CaptionEcho {
           .substring(0, expanded.length - whole.length)
           .toLowerCase()
           .replaceAll(_noise, '');
+      if (_covered(whole, label, now)) return null;
       // A re-read of a split caption can look like a new suffix. Check the
       // whole source, preserving actual extensions even by a single glyph.
       final last = _spoken;
@@ -243,7 +297,8 @@ final class CaptionEcho {
           .replaceAll(_noise, '');
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
       if (!continuation &&
-          (_clipped(body, speaker, now) ||
+          (_covered(dialogue, speaker, now) ||
+              _clipped(body, speaker, now) ||
               _revision(body, speaker, now) ||
               _sameSource(dialogue, body, speaker, now)))
         continue;
@@ -306,14 +361,28 @@ final class CaptionEcho {
                         !_latin.hasMatch(e.body))),
           );
       if (duplicate) continue;
-      result.add(line);
+      final head = !continuation && lines.length == 1
+          ? _missingHead(line, now)
+          : null;
+      result.add(head ?? line);
+      if (head != null) {
+        _recent.add((
+          body: head.toLowerCase().replaceAll(_noise, ''),
+          speaker: speaker,
+          time: now,
+        ));
+      }
       if (long || brief) _recent.add((body: body, speaker: speaker, time: now));
     }
     // Update the anchor only after checking all rows against the same
     // previous caption. Keep the full source when only the suffix was read.
     if (result.isNotEmpty) {
       final rolling = continuation && expanded != null;
-      final line = rolling ? expanded : result.last;
+      final line = rolling
+          ? expanded
+          : lines.length == 1
+          ? lines.single
+          : result.last;
       final dialogue = CaptionDecision.dialogue(line);
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
       final speaker = line

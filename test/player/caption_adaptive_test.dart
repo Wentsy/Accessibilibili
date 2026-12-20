@@ -5,6 +5,50 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('keep one anchor through clipped clauses and later OCR repairs', () {
+    final echo = CaptionEcho();
+    String? read(String s, int t) => echo.filter(s, t, continuation: false);
+    read('整座城市像变魔法似，又亮了起来', 0);
+    expect(read('整座城市像变魔法似昀，', 567), null);
+    expect(read('整座城市像变魔法似的，又亮了起来', 1301), null);
+    read('现场的机器喷出来昀是蒸汽', 3000);
+    expect(read('现场的机器喷出来的是蒸汽', 5336), null);
+    read('他们拿出一条会动的机械手臂', 6000);
+    expect(read('他们拿出—条会动机械手臂', 7368), null);
+    expect(read('他们拿出两条会动的机械手臂', 7500), '他们拿出两条会动的机械手臂');
+    expect(read('他们拿出两条不会动的机械手臂', 7700), '他们拿出两条不会动的机械手臂');
+  });
+  test('recover a missing list item without replaying the spoken end', () {
+    final echo = CaptionEcho();
+    String? read(String s, int t) => echo.filter(s, t, continuation: false);
+    const tail = '三百个可以发光的气球';
+    read(tail, 0);
+    expect(read('买了两套设备、$tail', 1168), '买了两套设备');
+    expect(read('买了两套设备、$tail', 1300), null);
+    expect(
+      echo.filter(
+        '还有彩带',
+        1500,
+        continuation: true,
+        expanded: '买了两套设备、$tail，还有彩带',
+      ),
+      '还有彩带',
+    );
+    echo.reset();
+    read(tail, 0);
+    echo.newTurn(450);
+    expect(read('另外还有、$tail', 950), '另外还有、$tail');
+  });
+  test('only trim displaced OCR copies and repair words in context', () {
+    const line = '关于这次活动，我们算过了，已经有五百多个人报名';
+    expect(CaptionProof.clean('$line 我们算过了，'), line);
+    expect(CaptionProof.clean('$line 还有人报名，'), '$line 还有人报名，');
+    expect(CaptionProof.clean('进门还要下楼样才到店里'), '进门还要下楼梯才到店里');
+    expect(CaptionProof.clean('上樓様要小心'), '上樓梯要小心');
+    expect(CaptionProof.clean('像變眼法似的'), '像變魔法似的');
+    expect(CaptionProof.clean('眼法和步法，採用膜法，樓樣板'), '眼法和步法，採用膜法，樓樣板');
+  });
+
   test(
     'brief stroke, clipped repeat and internal particle are not new cues',
     () {
