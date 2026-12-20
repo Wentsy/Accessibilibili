@@ -357,8 +357,6 @@ abstract final class CaptionProof {
     '操縱昀': '操縱的',
     '出来昀可是': '出来的可是',
     '出來昀可是': '出來的可是',
-    '呼出的自气': '呼出的白气',
-    '呼出的自氣': '呼出的白氣',
     '北亰': '北京',
     '快䬸店': '快餐店',
     '快餮店': '快餐店',
@@ -443,9 +441,6 @@ abstract final class CaptionProof {
   static final _repeatedTail = RegExp(r'\s+([\u3400-\u9fff]{4,12})[，,]$');
   static final _comma = RegExp(r'[，,]');
   static final _stairs = RegExp(r'([上下爬走沿])([楼樓])[样樣様](?![式板品貌本圖图子])');
-  static final _magic = RegExp(
-    r'([变變施])(?:眼|膜|磨|麼|麽)法(?=似|般|一[样樣]|了|[，。！？]|$)',
-  );
 
   static String clean(String s) {
     var line = _fixActions(s.trim().replaceFirst(_gamePrefix, ''));
@@ -462,7 +457,6 @@ abstract final class CaptionProof {
       }
     }
     line = line.replaceAllMapped(_stairs, (m) => '${m[1]}${m[2]}梯');
-    line = line.replaceAllMapped(_magic, (m) => '${m[1]}魔法');
     line = line.replaceFirstMapped(_wolves, (m) => m[1]!);
     line = line.replaceFirst(_speaker, 'Thariq');
     if (line.contains('Search') || line.contains('ENG US')) {

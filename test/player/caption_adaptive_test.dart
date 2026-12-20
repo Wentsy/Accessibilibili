@@ -45,7 +45,7 @@ void main() {
     expect(CaptionProof.clean('$line 还有人报名，'), '$line 还有人报名，');
     expect(CaptionProof.clean('进门还要下楼样才到店里'), '进门还要下楼梯才到店里');
     expect(CaptionProof.clean('上樓様要小心'), '上樓梯要小心');
-    expect(CaptionProof.clean('像變眼法似的'), '像變魔法似的');
+    expect(CaptionProof.clean('像變眼法似的'), '像變眼法似的');
     expect(CaptionProof.clean('眼法和步法，採用膜法，樓樣板'), '眼法和步法，採用膜法，樓樣板');
   });
 
