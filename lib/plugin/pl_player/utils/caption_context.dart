@@ -12,17 +12,92 @@ final class CaptionEcho {
   );
   final _recent = <({String body, String speaker, int time})>[];
 
-  // A long onscreen caption can outlive the speech-time echo window.
-  // Refresh exact evidence only while it is actually seen; allow one
-  // missed capture, not a new subtitle or an intentional later repeat.
-  String? _visibleKey;
+  // Coverage belongs to an observed, already delivered cue, not an
+  // ever-growing speech cooldown. Keep one adjacent frame of uncertainty.
+  static final _cueHan = RegExp(r'[\u3400-\u9fff]');
+  static const _cueCaptureGapMs = 1400;
+  ({String key, Set<String> clauses})? _visibleCue;
+  final _retiredCues = <String, int>{};
+  ({String key, int at})? _currentCue, _previousCue;
   int _visibleAt = -1;
-  int _visibleBlanks = 0;
+  int _visibleMisses = 0;
 
-  bool visibleEcho(String text, int now) =>
-      _visibleKey != null && _visibleBlanks <= 1 &&
-      now - _visibleAt <= 1400 && CaptionDecision.dialogue(text) == text &&
-      _strokeKey(text).length >= 8 && _strokeKey(text) == _visibleKey;
+  static String? _cueKey(String? text) {
+    if (text == null || text.length > 160 ||
+        CaptionDecision.dialogue(text) != text) return null;
+    final key = _core(text);
+    return key.length >= 8 && _cueHan.allMatches(key).length >= 3
+        ? key
+        : null;
+  }
+
+  void _retireVisible(int now) {
+    final visible = _visibleCue;
+    if (visible != null) {
+      _retiredCues.remove(visible.key);
+      _retiredCues[visible.key] = now;
+      if (_retiredCues.length > 2) _retiredCues.remove(_retiredCues.keys.first);
+    }
+    _visibleCue = null;
+    _visibleMisses = 0;
+  }
+
+  void _viewCue(String? text, int now) {
+    _previousCue = _currentCue;
+    final key = _cueKey(text);
+    _currentCue = key == null ? null : (key: key, at: now);
+    final visible = _visibleCue;
+    if (visible == null) return;
+    if (now - _visibleAt > _cueCaptureGapMs) {
+      _retireVisible(now);
+      return;
+    }
+    if (visible.key == key) {
+      _visibleAt = now;
+      _visibleMisses = 0;
+    } else if (++_visibleMisses >= 2 || (text != null && key == null)) {
+      _retireVisible(now);
+    }
+  }
+
+  bool visibleEcho(String text, int now) {
+    final candidate = _cueKey(text);
+    if (candidate == null) return false;
+    final current = _currentCue, preceding = _previousCue;
+    final visible = _visibleCue;
+    if (visible == null || now - _visibleAt > _cueCaptureGapMs) return false;
+    if (visible.key == candidate &&
+        (current == null || current.key == candidate || preceding?.key == candidate)) {
+      return true;
+    }
+    if (current == null || current.key != visible.key ||
+        now - current.at > _cueCaptureGapMs) return false;
+    // A full line can briefly read as a complete boundary fragment. Only
+    // reject that pending fragment if the very next capture restored the
+    // previously spoken whole line. Leave a genuinely new single row alone.
+    if (preceding != null &&
+        preceding.key == candidate &&
+        current.at - preceding.at <= _cueCaptureGapMs &&
+        visible.clauses.contains(candidate)) return true;
+    // An old pending candidate can complete after a different cue was
+    // delivered. Reject only with live evidence for that new spoken cue
+    // and no adjacent observation of the older one.
+    final retiredAt = _retiredCues[candidate];
+    return retiredAt != null && now - retiredAt <= _cueCaptureGapMs &&
+        preceding?.key != candidate;
+  }
+
+  bool _visibleReturn(String text, int now) {
+    final candidate = _cueKey(text);
+    final current = _currentCue, preceding = _previousCue;
+    return candidate != null &&
+        _retiredCues.containsKey(candidate) &&
+        _visibleCue?.key != candidate &&
+        current?.key == candidate &&
+        preceding?.key == candidate &&
+        now - current!.at <= _cueCaptureGapMs &&
+        current.at - preceding!.at <= _cueCaptureGapMs;
+  }
 
   // A single utterance can be split into a question and a short action
   // on the next scan. Keep its boundaries, not a global short-word ban.
@@ -77,10 +152,22 @@ final class CaptionEcho {
           parts.add(value);
       }
     }
-    final visible = _frame;
-    if (speaker.isEmpty && visible != null && visible.key == _strokeKey(line)) {
-      _visibleKey = visible.key;
-      _visibleAt = visible.at;
+    final current = _currentCue;
+    final cueKey = _cueKey(line);
+    if (speaker.isEmpty && cueKey != null && current?.key == cueKey) {
+      if (_visibleCue != null && cueKey != _visibleCue?.key) {
+        _retireVisible(now);
+      }
+      final clauses = <String>{};
+      for (final cut in _separator.allMatches(line)) {
+        final head = _cueKey(line.substring(0, cut.start));
+        final tail = _cueKey(line.substring(cut.end));
+        if (head != null && cueKey.length >= head.length + 4) clauses.add(head);
+        if (tail != null && cueKey.length >= tail.length + 4) clauses.add(tail);
+      }
+      _visibleCue = (key: cueKey, clauses: clauses);
+      _visibleAt = current!.at;
+      _visibleMisses = 0;
     }
     _spoken = (
       key: key,
@@ -330,22 +417,21 @@ final class CaptionEcho {
   // observed frames, not a longer global cooldown or a word blacklist.
   ({String key, int at, bool weak, bool once})? _frame, _beforeFrame;
 
-  void observeFrame(String? line, double score, int now) {
+  void observeFrame(
+    String? line,
+    double score,
+    int now, {
+    String? visibleLine,
+  }) {
+    _viewCue(visibleLine ?? line, now);
     final old = _frame;
     _beforeFrame = old;
     if (line == null || line.length > 160 ||
         CaptionDecision.dialogue(line) != line) {
-      if (++_visibleBlanks >= 2 || line != null) _visibleKey = null;
       _frame = _beforeFrame = null;
       return;
     }
-    final key = _strokeKey(line);
-    if (_visibleKey == key) {
-      _visibleAt = now;
-    } else {
-      _visibleKey = null;
-    }
-    _visibleBlanks = 0;
+    final key = _core(line);
     _frame = (key: key, at: now, weak: score > 0 && score <= .55,
       once: old == null || old.key != key);
   }
@@ -359,7 +445,7 @@ final class CaptionEcho {
         now - last.time > 4000 || now - live.at > 850 ||
         live.at - past.at > 1000 || line.length > 160 ||
         CaptionDecision.dialogue(line) != line) return false;
-    final a = _strokeKey(last.original), b = _strokeKey(line);
+    final a = _core(last.original), b = _core(line);
     if (a.length < 14 || a.length > 100 || live.key != a ||
         past.key != b || b == a) return false;
     // One or two mixed ASCII glyphs picked up from a neighbouring label.
@@ -382,7 +468,7 @@ final class CaptionEcho {
       if (gained.isNotEmpty || !RegExp('[0-9]').hasMatch(lost)) return false;
       final compact = line.replaceAll(RegExp(r'\s+'), '');
       return RegExp(r'[0-9]+[.．][0-9]+。').allMatches(compact).any(
-        (m) => _strokeKey(compact.substring(0, m.end)).length == l,
+        (m) => _core(compact.substring(0, m.end)).length == l,
       );
     }
     // Never conflate two valid quantities. Vision may replace one Han
@@ -397,8 +483,10 @@ final class CaptionEcho {
   int _turnStart = -1;
   void reset() {
     _turnStart = -1;
-    _visibleKey = null;
-    _visibleBlanks = 0;
+    _visibleCue = null;
+    _retiredCues.clear();
+    _currentCue = _previousCue = null;
+    _visibleMisses = 0;
     _frame = _beforeFrame = null;
     _held = null;
     _spoken = null;
@@ -412,8 +500,7 @@ final class CaptionEcho {
     // A new utterance can be accepted in this very same millisecond.
     // Invalidate old anchors by event order, not a timestamp comparison.
     _turnStart = now;
-    _visibleKey = null;
-    _visibleBlanks = 0;
+    _retireVisible(now);
     _frame = _beforeFrame = null;
     _held = null;
     _spoken = null;
@@ -427,6 +514,12 @@ final class CaptionEcho {
     String? expanded,
   }) {
     _recent.removeWhere((entry) => now - entry.time > 4000);
+    // Two independent captures after a different spoken cue are evidence
+    // for a genuine repeated line, not the old callback.
+    if (!continuation && _visibleReturn(text, now)) {
+      final repeated = text.toLowerCase().replaceAll(_noise, '');
+      _recent.removeWhere((entry) => entry.speaker.isEmpty && entry.body == repeated);
+    }
     // A full line may be marked as a continuation after a layout reset.
     if (text == expanded) continuation = false;
     // After one unreadable frame history can emit the tail of a caption

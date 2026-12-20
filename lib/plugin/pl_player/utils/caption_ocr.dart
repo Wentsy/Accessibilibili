@@ -271,6 +271,7 @@ final class CaptionOcr {
         source?.text,
         source == null ? 0 : (scores[source.y] ?? 0),
         sample,
+        visibleLine: selected.length == 1 ? selected.single.text : null,
       );
       _ink.stabilize(selected, profile, left: left, right: right);
       if (_block.pending && !_block.accepts(selected)) {

@@ -2,6 +2,7 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_context.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/caption_decision.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/chinese_caption.dart';
 import 'package:test/test.dart';
 
 void main() {
@@ -358,6 +359,79 @@ void main() {
     ]) {
       expect(CaptionProof.clean(literal), literal);
     }
+  });
+
+  test('long covered cue survives a lone boundary crop and complete return', () {
+    final e = CaptionEcho();
+    const head = '第一段路離水庫只有1.24公里';
+    const tail = '接著正式路段還有4.72公里';
+    const whole = '$head，$tail';
+    e.observeFrame(whole, .8, 100);
+    expect(e.filter(whole, 150, continuation: false), whole);
+    for (int t = 500; t <= 6000; t += 500) {
+      e.observeFrame(whole, .8, t);
+    }
+    e.observeFrame(tail, .5, 6400);
+    expect(e.visibleEcho(tail, 6500), false);
+    e.observeFrame(whole, .5, 6800);
+    expect(e.visibleEcho(tail, 6850), true);
+    expect(e.visibleEcho(whole, 6850), true);
+    expect(e.visibleEcho(tail.replaceFirst('4.72', '4.73'), 6850), false);
+    e.observeFrame(head, .5, 7200);
+    e.observeFrame(whole, .5, 7600);
+    expect(e.visibleEcho(head, 7650), true);
+    e.observeFrame(tail, .5, 8000);
+    e.observeFrame(tail, .5, 8400);
+    expect(e.visibleEcho(tail, 8450), false);
+    e.reset();
+    e.observeFrame(whole, .8, 9100);
+    expect(e.visibleEcho(whole, 9200), false);
+  });
+
+  test('retired speech is stale only while the new spoken cue is visible', () {
+    final e = CaptionEcho();
+    final history = CaptionHistory(ocr: true, englishFallback: true);
+    String? deliver(String candidate, int t) {
+      if (e.visibleEcho(candidate, t) || e.staleFrame(candidate, t)) {
+        return null;
+      }
+      final raw = history.update([candidate], confirmed: true);
+      return raw == null ? null : e.filter(
+        raw, t, continuation: history.continuation, expanded: candidate,
+      );
+    }
+    const a = '遊客請把登山用品收好準備出發';
+    const b = '接下來由講師示範急救包的用法';
+    e.observeFrame(a, .8, 100);
+    expect(deliver(a, 150), a);
+    e.observeFrame(a, .8, 500);
+    e.observeFrame(b, .8, 800);
+    e.newTurn(801);
+    e.observeFrame(b, .8, 1120);
+    expect(deliver(b, 1150), b);
+    expect(deliver(a, 1200), null);
+    e.observeFrame(a, .8, 1500);
+    expect(e.visibleEcho(a, 1550), false);
+    e.observeFrame(a, .8, 1800);
+    expect(e.visibleEcho(a, 1850), false);
+    expect(deliver(a, 1850), a);
+    e.reset();
+    history.reset();
+    e.observeFrame(a, .8, 2000);
+    expect(deliver(a, 2050), a);
+  });
+
+  test('partial first reading does not mark untouched leading words as heard', () {
+    final e = CaptionEcho();
+    const head = '第一段路離水庫只有1.24公里';
+    const tail = '接著正式路段還有4.72公里';
+    const whole = '$head，$tail';
+    e.observeFrame(tail, .8, 100);
+    expect(e.filter(tail, 150, continuation: false), tail);
+    e.observeFrame(whole, .8, 500);
+    expect(e.visibleEcho(whole, 550), false);
+    expect(e.filter(whole, 550, continuation: false), head);
+    expect(e.visibleEcho(whole, 600), true);
   });
 
   test('a flash still flushes once on the next blank', () {
