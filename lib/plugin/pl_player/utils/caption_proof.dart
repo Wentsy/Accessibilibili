@@ -1,5 +1,6 @@
 import 'caption_evidence.dart';
 import 'caption_pairs.dart';
+import 'caption_rank_weights.dart';
 import 'caption_shapes.dart';
 
 /// Rank actual OCR hypotheses. Never construct a phrase by mixing candidates.
@@ -278,6 +279,60 @@ abstract final class CaptionProof {
 
   static bool variant(String a, String b) => advantage(a, b).abs() >= 2;
 
+  // A third packed code unit stores the quantized log count, A = zero.
+  static int _association(String table, int a, int b) {
+    var lo = 0, hi = table.length ~/ 3;
+    final target = (a << 16) | b;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      final key = _key(table, 3 * mid);
+      if (key == target) return table.codeUnitAt(3 * mid + 2) - 65;
+      if (key < target) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return 0;
+  }
+
+  static int _rank(String s, int i) {
+    final c = s.codeUnitAt(i);
+    final l = i > 0 ? _association(nearPairs, s.codeUnitAt(i - 1), c) : 0;
+    final r = i + 1 < s.length
+        ? _association(nearPairs, c, s.codeUnitAt(i + 1))
+        : 0;
+    if (l == 0 && r == 0) return 0;
+    final u = i > 1 ? _association(farPairs, s.codeUnitAt(i - 2), c) : 0;
+    final v = i + 2 < s.length
+        ? _association(farPairs, c, s.codeUnitAt(i + 2))
+        : 0;
+    return rankWeights[0] * l +
+        rankWeights[1] * r +
+        rankWeights[2] * (l < r ? l : r) +
+        rankWeights[3] * u +
+        rankWeights[4] * v;
+  }
+
+  // Do not feed learned preferences into turn detection or duplicate checks.
+  static int preference(String a, String b) {
+    final prior = advantage(a, b);
+    if (prior != 0 || a.length < 4 || a.length > 120 || a.length != b.length)
+      return prior;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      if (!_shapePair(a.codeUnitAt(i), b.codeUnitAt(i)) ||
+          _protected.hasMatch(a[i]) ||
+          _protected.hasMatch(b[i]) ||
+          a.substring(i + 1) != b.substring(i + 1))
+        return 0;
+      final first = _rank(a, i), second = _rank(b, i);
+      if (first > 0 && second > 0 || (second - first).abs() < 500) return 0;
+      return second > first ? 1 : -1;
+    }
+    return 0;
+  }
+
   static String choose(
     String first,
     num score,
@@ -287,7 +342,7 @@ abstract final class CaptionProof {
   ) {
     if (score < .55 || otherScore < .55 || (score - otherScore).abs() > .14)
       return fallback;
-    final diff = advantage(first, other);
+    final diff = preference(first, other);
     if (diff.abs() >= 2 || (diff != 0 && (score - otherScore).abs() <= .05)) {
       return diff > 0 ? other : first;
     }

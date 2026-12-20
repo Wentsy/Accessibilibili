@@ -77,7 +77,14 @@ final class CaptionEcho {
       return false;
     if (key.length == 3 && now - last.time <= 850 && last.key == key)
       return true;
-    if (now - last.time <= 1150 && last.parts.contains(key)) return true;
+    if (now - last.time <= 1150) {
+      if (last.parts.contains(key)) return true;
+      // Reflow may isolate one noisy clause alongside a genuinely new line.
+      // Require a known boundary and visual support, never a fuzzy substring.
+      if (key.length >= 5 &&
+          last.parts.any((part) => CaptionProof.visualRevision(part, key)))
+        return true;
+    }
     if (key.length < 6 && now - last.time > 950) return false;
     return CaptionProof.visualRevision(last.key, key);
   }
@@ -110,6 +117,17 @@ final class CaptionEcho {
           .substring(0, expanded.length - whole.length)
           .toLowerCase()
           .replaceAll(_noise, '');
+      // A re-read of a split caption can look like a new suffix. Check the
+      // whole source, preserving actual extensions even by a single glyph.
+      final last = _spoken;
+      if (last != null &&
+          key.length >= 4 &&
+          last.key.length == key.length &&
+          last.speaker == label &&
+          last.time > _turnStart &&
+          now - last.time <= (key.length < 6 ? 950 : 1800) &&
+          (last.key == key || CaptionProof.visualRevision(last.key, key)))
+        return null;
       if (key.length >= 6 &&
           _recent.any(
             (e) =>
@@ -216,23 +234,23 @@ final class CaptionEcho {
                         !_latin.hasMatch(e.body))),
           );
       if (duplicate) continue;
-      _rememberOutput(dialogue, body, speaker, now);
-      _rememberSplit(dialogue, speaker, now);
       result.add(line);
       if (long || brief) _recent.add((body: body, speaker: speaker, time: now));
     }
-    // History emits only the new suffix of a running line. Also remember
-    // the complete caption so its return after an OCR gap is silent.
-    if (continuation && expanded != null && result.isNotEmpty) {
-      final dialogue = CaptionDecision.dialogue(expanded);
+    // Update the anchor only after checking all rows against the same
+    // previous caption. Keep the full source when only the suffix was read.
+    if (result.isNotEmpty) {
+      final rolling = continuation && expanded != null;
+      final line = rolling ? expanded : result.last;
+      final dialogue = CaptionDecision.dialogue(line);
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
-      final speaker = expanded
-          .substring(0, expanded.length - dialogue.length)
+      final speaker = line
+          .substring(0, line.length - dialogue.length)
           .toLowerCase()
           .replaceAll(_noise, '');
       _rememberOutput(dialogue, body, speaker, now);
       _rememberSplit(dialogue, speaker, now);
-      if (body.length >= 6)
+      if (rolling && body.length >= 6)
         _recent.add((body: body, speaker: speaker, time: now));
     }
     if (result.length > 1 &&

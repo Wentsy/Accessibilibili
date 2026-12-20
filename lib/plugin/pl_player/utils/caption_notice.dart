@@ -11,7 +11,7 @@ void registerCaptionLicense() {
 }
 
 const _notice = r'''pycorrector — https://github.com/shibing624/pycorrector
-The tables in caption_evidence.dart are modified, filtered statistical
+The tables in caption_evidence.dart and caption_rank_weights.dart are modified, filtered statistical
 derivatives of same_stroke.txt and word_freq.txt. The original project
 is licensed under Apache-2.0.
 

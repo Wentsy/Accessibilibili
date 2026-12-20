@@ -408,7 +408,7 @@ final class CaptionDecision {
         continue;
       if (v.value.count == best.value.count &&
           (v.value.score - best.value.score).abs() <= .14) {
-        final diff = CaptionProof.advantage(best.value.text, v.value.text);
+        final diff = CaptionProof.preference(best.value.text, v.value.text);
         if (diff.abs() >= 2 ||
             (diff != 0 && (v.value.score - best.value.score).abs() <= .05)) {
           if (diff > 0) best = v;

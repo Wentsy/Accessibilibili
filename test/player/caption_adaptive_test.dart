@@ -5,6 +5,48 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('reflow keeps the new flash whichever row comes first', () {
+    for (final block in ['走吧。我们开始伯摄', '我们开始伯摄。走吧']) {
+      final e = CaptionEcho();
+      e.filter('请大家准备好，我们开始拍摄', 0, continuation: false);
+      expect(e.filter(block, 480, continuation: false), '走吧');
+    }
+    final e = CaptionEcho();
+    e.filter('请大家准备好，我们开始拍摄', 0, continuation: false);
+    e.newTurn(300);
+    expect(e.filter('我们开始伯摄', 480, continuation: false), '我们开始伯摄');
+  });
+  test('rolling corrections stay silent but real suffixes still play', () {
+    final e = CaptionEcho();
+    e.filter('请大家伶静开始伯摄', 0, continuation: false);
+    expect(
+      e.filter('开始拍摄', 500, continuation: true, expanded: '请大家冷静开始拍摄'),
+      null,
+    );
+    expect(e.filter('吧', 690, continuation: true, expanded: '请大家伶静开始伯摄吧'), '吧');
+    expect(
+      e.filter('好', 880, continuation: true, expanded: '请大家伶静开始伯摄吧好'),
+      '好',
+    );
+  });
+
+  test('trained preference only breaks close single-glyph OCR ties', () {
+    for (final (right, wrong) in [
+      ('我真的不知道他是誰', '我算的不知道他是誰'),
+      ('我还以为你已经走了', '我还以力你已经走了'),
+      ('跟剛剛有什麼不同', '跟剛剛有什麼不网'),
+    ]) {
+      expect(CaptionProof.advantage(right, wrong), 0);
+      expect(CaptionProof.choose(wrong, .94, right, .92, wrong), right);
+      expect(CaptionProof.choose(right, .92, wrong, .94, wrong), right);
+      expect(CaptionProof.choose(wrong, .94, right, .83, wrong), wrong);
+      expect(CaptionProof.variant(right, wrong), false);
+      expect(CaptionProof.clean(wrong), wrong);
+    }
+    expect(CaptionProof.preference('我真的不知道他是誰', '我算的也知道他是誰'), 0);
+    expect(CaptionProof.preference('版本號是123', '版本號是124'), 0);
+  });
+
   test('extra survey covers a flash without shifting the regular survey', () {
     final scan = CaptionScan();
     final normal = scan.observe(
