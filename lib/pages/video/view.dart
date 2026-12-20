@@ -1,7 +1,10 @@
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show voiceOverCacheExtent;
 import 'package:PiliPlus/common/a11y/voiceover_tabs.dart';
 import 'dart:async' show unawaited;
-import 'dart:io' show Platform;
+import 'dart:io' show Directory, Platform;
+import 'dart:ui' show Offset, Rect;
+import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
+import 'package:share_plus/share_plus.dart' show ShareParams, SharePlus, ShareResultStatus, XFile;
 import 'dart:math';
 
 import 'package:PiliPlus/common/a11y/a11y_action_feedback.dart';
@@ -1263,6 +1266,47 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     }
   }
 
+  bool _exportingCaptions = false;
+
+  Future<void> _exportCaptionLog() async {
+    if (!mounted || _exportingCaptions) return;
+    _exportingCaptions = true;
+    Directory? folder;
+    try {
+      final detail = videoDetailController;
+      final cid = detail.cid.value;
+      final log = detail.plPlayerController.captionLogFor(detail.heroTag, cid);
+      if (log == null || log.isEmpty) {
+        a11yActionFeedback(message: '目前沒有診斷日誌，請先開啟字幕朗讀並播放影片');
+        return;
+      }
+      final temp = await getTemporaryDirectory();
+      folder = await temp.createTemp('caption-');
+      final file = await log.export(folder, cid, detail.ccSpeechRate);
+      if (!mounted || file == null || detail.cid.value != cid ||
+          detail.plPlayerController.captionLogFor(detail.heroTag, cid) != log) {
+        return;
+      }
+      final center = MediaQuery.sizeOf(context).center(Offset.zero);
+      final result = await SharePlus.instance.share(ShareParams(
+        files: [XFile(file.path, mimeType: 'text/plain')],
+        sharePositionOrigin: Rect.fromCenter(center: center, width: 1, height: 1),
+      ));
+      if (mounted && result.status == ShareResultStatus.unavailable) {
+        a11yActionFeedback(message: '無法開啟分享選單，請稍後再試');
+      }
+    } catch (_) {
+      if (mounted) a11yActionFeedback(message: '診斷日誌匯出失敗，請再試一次');
+    } finally {
+      _exportingCaptions = false;
+      try {
+        await folder?.delete(recursive: true);
+      } catch (_) {
+        // The temporary directory may already have been cleared by iOS.
+      }
+    }
+  }
+
   Future<void> _chooseCcSpeechRate() async {
     if (!mounted) return;
     final detail = videoDetailController;
@@ -1287,6 +1331,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           rate: videoDetailController.ccSpeechRate,
           toggle: () => unawaited(videoDetailController.toggleCcSpeech()),
           adjust: () => unawaited(_chooseCcSpeechRate()),
+          exportLog: () => unawaited(_exportCaptionLog()),
         ),
       PopupMenuItem(
         onTap: () => Get.toNamed('/download'),

@@ -1,3 +1,5 @@
+import 'caption_proof.dart';
+
 /// Select one OCR reading before sending it to the speech history.
 /// No image data is held. A caller-owned deadline bounds the initial wait.
 final class CaptionDecision {
@@ -18,6 +20,20 @@ final class CaptionDecision {
   static final _meaning = RegExp('${_number.pattern}|[不沒没無无未非別别]');
   static String _key(String value) =>
       value.toLowerCase().replaceAll(_noise, '');
+  // A missing internal attributive particle is a recognition revision,
+  // not an extension. Keep the text on both sides and speaker intact.
+  static bool _particleRepair(String full, String short) {
+    if (short.length < 8 || full.length != short.length + 1 ||
+        full.length > 100) return false;
+    var i = 0;
+    while (i < short.length && full[i] == short[i]) {
+      i++;
+    }
+    return i >= 3 && short.length - i >= 2 &&
+        full[i] == '的' && _han.hasMatch(short[i - 1]) &&
+        _han.hasMatch(short[i]) && short.substring(i) == full.substring(i + 1);
+  }
+
   final _votes = <String, ({String text, double score, int count})>{};
   // Keep observations for one visible turn, independent of the OCR pass.
   // Do not let fuzzy matches chain across successive dialogue.
@@ -245,6 +261,9 @@ final class CaptionDecision {
       return false;
     final key = _key(dialogue(text));
     if (key == anchor) return true;
+    if (_particleRepair(key, anchor) || _particleRepair(anchor, key)) {
+      return true;
+    }
     final prior = _spoken ?? _votes[anchor]?.text;
     if (prior != null &&
         (_tail(prior, key) ||
@@ -274,6 +293,7 @@ final class CaptionDecision {
     double confidence, {
     bool sameStrokes = false,
     double? rowY,
+    bool contested = false,
   }) {
     final moved = rowY != null && _rowY != null && (rowY - _rowY!).abs() > .06;
     final same = !moved && sameReading(text, sameStrokes: sameStrokes);
@@ -285,6 +305,16 @@ final class CaptionDecision {
     final speaker = label?.group(1)?.toLowerCase();
     var key = _key(text.substring(label?.end ?? 0));
     final anchor = _anchor;
+    final initial = anchor == null ? null : _votes[anchor];
+    if (same && anchor != null && _spoken == null && initial != null &&
+        _particleRepair(key, anchor) && confidence >= initial.score - .10) {
+      _anchor = key;
+      _votes.clear();
+      _votes[key] = (text: text, score: confidence, count: 1);
+      _samples++;
+      if (_samples >= 3) return flush();
+      return null;
+    }
     // Also tolerate a dropped colon after a previously identified name.
     if (speaker == null && _speaker != null && anchor != null) {
       final prefix = _key(_speaker!);
@@ -337,6 +367,7 @@ final class CaptionDecision {
         (!differentSpeaker || visualMatch || same) &&
         (same ||
             visualMatch ||
+            (key.length < 4 && CaptionProof.variant(anchor, key)) ||
             (_spoken != null && _known(anchor, key)) ||
             _related(anchor, key, sameStrokes) ||
             (_spoken == null &&
@@ -378,7 +409,9 @@ final class CaptionDecision {
         key.length <= 3 &&
         _question.hasMatch(text) &&
         _han.hasMatch(key);
-    if ((key.length < 4 && !possibleTail) || vote != null || _samples >= 3)
+    if ((key.length < 4 && !possibleTail && !contested && _samples == 1) ||
+        vote != null ||
+        _samples >= 3)
       return flush();
     return null;
   }
@@ -400,6 +433,15 @@ final class CaptionDecision {
       }
       if (_fragment(best.key, v.key) && best.value.score >= v.value.score - 0.1)
         continue;
+      if (v.value.count == best.value.count &&
+          (v.value.score - best.value.score).abs() <= .14) {
+        final diff = CaptionProof.preference(best.value.text, v.value.text);
+        if (diff.abs() >= 2 ||
+            (diff != 0 && (v.value.score - best.value.score).abs() <= .05)) {
+          if (diff > 0) best = v;
+          continue;
+        }
+      }
       if (v.value.count > best.value.count ||
           (v.value.count == best.value.count &&
               v.value.score >= best.value.score)) {

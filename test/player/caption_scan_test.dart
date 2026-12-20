@@ -3,6 +3,48 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('edge model requires an intact alternative and a close vote', () {
+    for (final (full, clear) in [
+      ('Select ite今天準備出發', '今天準備出發'),
+      ('Selecta接下來往右走', '接下來往右走'),
+      ('xt試著重新開始', '試著重新開始'),
+      ('_ 我有 12 個選項 | —_', '我有12個選項'),
+      ('-Sam: 這遊戲太難了 -> =', 'Sam: 這遊戲太難了'),
+      ('系統的 GPU 用量 ~ —_', '系統的GPU用量'),
+    ]) {
+      expect(CaptionInk.choose(full, .92, clear, .90), clear);
+      expect(CaptionInk.choose(clear, .90, full, .92), clear);
+      expect(CaptionInk.choose(full, .99, clear, .68), full);
+    }
+  });
+  test(
+    'protect names, mixed speech, quantities and uncertain alternatives',
+    () {
+      const clean = '今天準備出發';
+      for (final full in [
+        'Lauren今天準備出發',
+        'Alex：今天準備出發',
+        'Canada今天準備出發',
+        'Pressa今天準備出發',
+        'CPU今天準備出發',
+        'v3今天準備出發',
+        '今天準備出發 AI',
+        '今天準備出發 12:30',
+        '不今天準備出發',
+        '_今天準備出發了_',
+        '今天準備出發？',
+        '_今天準備出門_',
+        '今天準備出發 Moonveil',
+        '今天準備出發嗎',
+        '我今天準備出發',
+        '今天準備出發，不是嗎？',
+      ]) {
+        expect(CaptionInk.choose(full, .92, clean, .9), full);
+      }
+      expect(CaptionInk.choose('Selecta好的', .92, '好的', .9), 'Selecta好的');
+    },
+  );
+
   test('probe only between full surveys when time permits', () {
     final scan = CaptionScan();
     expect(scan.probeDelay(0, 105, 500), 230);

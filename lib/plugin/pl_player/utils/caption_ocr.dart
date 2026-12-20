@@ -9,12 +9,16 @@ import 'caption_band.dart';
 import 'caption_context.dart';
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
+import 'caption_notice.dart';
+import 'caption_log.dart';
+import 'caption_proof.dart';
 import 'caption_scan.dart';
 import 'chinese_caption.dart';
 
 /// Driven by playback ticks. Never queue frames or keep an image after reading.
 final class CaptionOcr {
   CaptionOcr(this.speak, this.stop);
+  CaptionLog log = CaptionLog();
 
   final Future<String> Function(String, bool) speak;
   CaptionRecovery _recovery = CaptionRecovery();
@@ -26,6 +30,7 @@ final class CaptionOcr {
   CaptionOverlay _overlay = CaptionOverlay(null);
 
   void start(String? uploader) {
+    registerCaptionLicense();
     _band = CaptionBand();
     _overlay = CaptionOverlay(uploader);
     _marks = CaptionMarks();
@@ -51,6 +56,9 @@ final class CaptionOcr {
   EnglishFallback _english = EnglishFallback();
   bool _speaking = false;
 
+  // Playback time is for diagnostics only. Schedule capture by stopwatch.
+  int _position = 0;
+
   void silence() {
     _generation++;
     _speechId++;
@@ -73,7 +81,8 @@ final class CaptionOcr {
     _speaking = false;
   }
 
-  void tick(int textureId) {
+  void tick(int textureId, int ms) {
+    _position = ms;
     if (!enabled ||
         _busy ||
         _clock.elapsedMilliseconds < _next ||
@@ -98,6 +107,7 @@ final class CaptionOcr {
         WidgetsBinding.instance.lifecycleState == ui.AppLifecycleState.resumed;
     final started = _clock.elapsedMilliseconds;
     final originalDue = _surveyDue;
+    final frame = _position;
     try {
       // Only metadata and strings cross the platform channel.
       final window = probe == null ? _band.window(started) : null;
@@ -136,6 +146,7 @@ final class CaptionOcr {
       final lines = response['lines'] as List;
       final rows = <CaptionRow>[];
       final scores = <double, double>{};
+      final disputed = <double>{};
       final agreed = <(double, String)>{};
       _previous = null;
       for (final line in lines) {
@@ -151,8 +162,9 @@ final class CaptionOcr {
             'alternateConfidence': num otherScore,
           }) {
             if (CaptionInk.agreed(value, score, other, otherScore)) {
-              agreed.add((y.toDouble(), value));
+              agreed.add((y.toDouble(), CaptionProof.clean(value)));
             }
+            if (CaptionProof.variant(value, other)) disputed.add(y.toDouble());
             text = CaptionInk.choose(
               value,
               score,
@@ -166,7 +178,31 @@ final class CaptionOcr {
               isolated: line['isolated'] == true,
               alternateIsolated: line['alternateIsolated'] == true,
             );
-            if (text == other) confidence = otherScore.toDouble();
+            if (line['isolated'] != true && line['alternateIsolated'] != true) {
+              text = CaptionProof.choose(value, score, other, otherScore, text);
+            }
+            // For a one-frame caption the second crop can be the only
+            // strong observation. Do not downgrade identical text.
+            if (text == other && (text != value || otherScore > confidence)) {
+              confidence = otherScore.toDouble();
+            }
+          }
+          final chosen = text;
+          text = CaptionProof.clean(text);
+          if (rows.length < 6 && weak < 6) {
+            log.add(frame, 'ocr', {
+              'y': y.isFinite ? y.toDouble() : null,
+              'raw': CaptionLog.clip(value),
+              'score': line['confidence']?.toString(),
+              if (line['alternate'] case String alt) ...{
+                'alt': CaptionLog.clip(alt),
+                'altScore': line['alternateConfidence']?.toString(),
+                'isolated': line['isolated'] == true,
+                'altIsolated': line['alternateIsolated'] == true,
+              },
+              'chosen': CaptionLog.clip(chosen),
+              'clean': CaptionLog.clip(text),
+            });
           }
           if (line case {'centered': true}) {
             if (confidence < .45) {
@@ -195,6 +231,17 @@ final class CaptionOcr {
         ),
         sample,
       );
+      log.add(frame, 'frame', {
+        'playMs': frame,
+        'costMs': elapsed,
+        'probe': probe != null,
+        'extra': false,
+        'rows': lines.length,
+        'weak': weak,
+        'selected': [
+          for (final row in selected.take(4)) CaptionLog.clip(row.text),
+        ],
+      });
       if (weak == 0 && chinese.isNotEmpty) _recovery.clearWeak();
       if (probe != null && selected.isEmpty) return;
       final deferred = _recovery.take(selected);
@@ -217,6 +264,15 @@ final class CaptionOcr {
           }
         }
       }
+      final source = selected.length == 1 && !_english.newChineseTurn
+          ? selected.single
+          : null;
+      _echo.observeFrame(
+        source?.text,
+        source == null ? 0 : (scores[source.y] ?? 0),
+        sample,
+        visibleLine: selected.length == 1 ? selected.single.text : null,
+      );
       _ink.stabilize(selected, profile, left: left, right: right);
       if (_block.pending && !_block.accepts(selected)) {
         _deadline?.cancel();
@@ -248,17 +304,27 @@ final class CaptionOcr {
         // Do not lock the first OCR guess while still collecting evidence.
         final instant =
             !_decision.pending && agreed.contains((row.y, row.text));
-        ready = _decision.observe(
+        if (_echo.holdQuantity(
           row.text,
-          scores[row.y] ?? 0,
-          sameStrokes: _ink.sameStrokes,
-          rowY: row.y,
-        );
-        if (instant &&
-            ready == null &&
-            _decision.pending &&
-            !_decision.waitingForQuestion) {
-          ready = _decision.flush();
+          sample,
+          _english.stableParallel,
+          scores[row.y] ?? 1,
+        )) {
+          log.add(frame, 'quantityHold', {'text': CaptionLog.clip(row.text)});
+        } else {
+          ready = _decision.observe(
+            row.text,
+            scores[row.y] ?? 0,
+            sameStrokes: _ink.sameStrokes,
+            rowY: row.y,
+            contested: disputed.contains(row.y),
+          );
+          if (instant &&
+              ready == null &&
+              _decision.pending &&
+              !_decision.waitingForQuestion) {
+            ready = _decision.flush();
+          }
         }
       } else {
         final prior = _decision.flush();
@@ -339,14 +405,32 @@ final class CaptionOcr {
   }
 
   void _deliver(List<String> lines) {
+    final at = _position;
+    final now = _clock.elapsedMilliseconds;
+    if (lines.length == 1 &&
+        (_echo.staleFrame(lines.single, now) ||
+            _echo.visibleEcho(lines.single, now))) {
+      log.add(at, 'reboundSkip', {'text': CaptionLog.clip(lines.single)});
+      return;
+    }
     final raw = _history.update(lines, confirmed: lines.length == 1);
-    if (raw == null) return;
+    if (raw == null) {
+      log.add(at, 'historySkip', {
+        'lines': lines.take(4).map(CaptionLog.clip).toList(),
+      });
+      return;
+    }
     final text = _echo.filter(
       raw,
       _clock.elapsedMilliseconds,
       continuation: _history.continuation,
       expanded: lines.length == 1 ? lines.single : null,
     );
+    log.add(at, text == null ? 'echoSkip' : 'queued', {
+      'raw': CaptionLog.clip(raw),
+      'continuation': _history.continuation,
+      if (text != null) 'text': CaptionLog.clip(text),
+    });
     if (text == null) return;
     _speaking = true;
     final follow = _scan.shouldAppend(_clock.elapsedMilliseconds, text);
@@ -356,7 +440,17 @@ final class CaptionOcr {
   Future<void> _submit(String text, bool append) async {
     final id = ++_speechId;
     _recovery.defer(null);
-    final status = await speak(text, append);
+    final speech = CaptionProof.pronunciation(text);
+    final trace = log;
+    final ms = _position;
+    trace.add(ms, 'send', {
+      'id': id,
+      'append': append,
+      'text': CaptionLog.clip(text),
+      'spoken': CaptionLog.clip(speech),
+    });
+    final status = await speak(speech, append);
+    trace.add(ms, 'result', {'id': id, 'status': CaptionLog.clip(status)});
     if (id != _speechId) return;
     if (status == 'focus') _recovery.defer(text);
   }

@@ -1070,7 +1070,11 @@ class VideoDetailController extends GetxController
   int _subtitleRequest = 0;
   bool _captionInfoReady = false;
   bool _queriedVisualAppTracks = false;
-  String? ccSpeechSource;
+  String? _ccSpeechSource;
+  String? get ccSpeechSource {
+    if (_ccSpeechSource != '畫面辨識 OCR') return _ccSpeechSource;
+    return '畫面辨識 OCR，即時校對中';
+  }
   int _ccSpeechRequest = 0;
   bool _ccSpeechPageActive = true;
 
@@ -1122,7 +1126,7 @@ class VideoDetailController extends GetxController
   }
 
   void _clearCcSpeech() {
-    ccSpeechSource = null;
+    _ccSpeechSource = null;
     _ccSpeechRequest++;
     plPlayerController.clearCcSpeech(heroTag);
   }
@@ -1160,7 +1164,7 @@ class VideoDetailController extends GetxController
               ? CcSpeechCue.fromBilibili(body, preferChinese: true)
               : CcSpeechCue.fromBilibili(body, chineseOnly: true);
           if (cues.isEmpty) continue;
-          ccSpeechSource = sub.isAi ? 'AI CC 字幕' : 'CC 字幕';
+          _ccSpeechSource = sub.isAi ? 'AI CC 字幕' : 'CC 字幕';
           plPlayerController.setCcSpeechTrack(heroTag, part, cues, sub.lan);
           return true;
         }
@@ -1180,7 +1184,7 @@ class VideoDetailController extends GetxController
     final mixed = tracks.where((s) => !chinese(s) &&
         !RegExp(r'^(ai-)?(ja|ko)(-|$)').hasMatch(s.lan.toLowerCase()));
     if (await tryTracks(mixed) || !current()) return;
-    ccSpeechSource = '畫面辨識 OCR';
+    _ccSpeechSource = '畫面辨識 OCR';
     String? uploader;
     if (isFileSource) {
       uploader = entry.ownerName;

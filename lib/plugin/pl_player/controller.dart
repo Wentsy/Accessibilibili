@@ -20,6 +20,7 @@ import 'package:PiliPlus/pages/danmaku/danmaku_model.dart';
 import 'package:PiliPlus/pages/sponsor_block/block_mixin.dart';
 import 'package:PiliPlus/plugin/pl_player/models/data_source.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/caption_ocr.dart';
+import 'package:PiliPlus/plugin/pl_player/utils/caption_log.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_output.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_rate.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/cc_speech_timeline.dart';
@@ -104,8 +105,16 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     await saved;
   }
 
-  void _speakCaption(String text, bool append) =>
-      unawaited(CcSpeechOutput.speak(text, ccSpeechRate, append));
+  CaptionLog? captionLogFor(String owner, int cid) =>
+      owner == _ccSpeechOwner && cid == _ccSpeechCid ? _ocr.log : null;
+
+  int _ccPositionMs = 0;
+  void _speakCaption(String text, bool append) {
+    _ocr.log.add(_ccPositionMs, 'ccSend', {
+      'text': CaptionLog.clip(text), 'append': append,
+    });
+    unawaited(CcSpeechOutput.speak(text, ccSpeechRate, append));
+  }
 
   late final _ccSpeech = CcSpeechTimeline(
     speak: (text, _) => _speakCaption(text, false),
@@ -837,6 +846,9 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     try {
       _processing = true;
       _resetCaptions();
+      if (_ccSpeechOwner != videoPageTag || _ccSpeechCid != cid) {
+        _ocr.log = CaptionLog();
+      }
       _ccSpeechOwner = videoPageTag;
       _ccSpeechCid = cid;
       _ccSourceGeneration++;
@@ -1223,9 +1235,10 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
             _silenceCaptions();
           } else if (_ocr.enabled) {
             if (videoController?.id.value case final textureId?) {
-              _ocr.tick(textureId);
+              _ocr.tick(textureId, position.inMilliseconds);
             }
           } else {
+            _ccPositionMs = position.inMilliseconds;
             _ccSpeech.update(position, playing: true);
           }
         }
@@ -1960,6 +1973,7 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
 
     _playerCount = 0;
     _resetCaptions();
+    _ocr.log = CaptionLog();
     _ccSpeechOwner = null;
     _ccSpeechCid = null;
     _liveWantsPlay = false;

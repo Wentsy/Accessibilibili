@@ -1,5 +1,6 @@
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
+import 'caption_proof.dart';
 import 'chinese_caption.dart';
 
 /// A short speech history across OCR layout changes. Compare whole lines,
@@ -11,15 +12,500 @@ final class CaptionEcho {
   );
   final _recent = <({String body, String speaker, int time})>[];
 
+  // Coverage belongs to an observed, already delivered cue, not an
+  // ever-growing speech cooldown. Keep one adjacent frame of uncertainty.
+  static final _cueHan = RegExp(r'[\u3400-\u9fff]');
+  static const _cueCaptureGapMs = 1400;
+  ({String key, Set<String> clauses})? _visibleCue;
+  final _retiredCues = <String, int>{};
+  ({String key, int at})? _currentCue, _previousCue;
+  int _visibleAt = -1;
+  int _visibleMisses = 0;
+
+  static String? _cueKey(String? text) {
+    if (text == null || text.length > 160 ||
+        CaptionDecision.dialogue(text) != text) return null;
+    final key = _core(text);
+    return key.length >= 8 && _cueHan.allMatches(key).length >= 3
+        ? key
+        : null;
+  }
+
+  void _retireVisible(int now) {
+    final visible = _visibleCue;
+    if (visible != null) {
+      _retiredCues.remove(visible.key);
+      _retiredCues[visible.key] = now;
+      if (_retiredCues.length > 2) _retiredCues.remove(_retiredCues.keys.first);
+    }
+    _visibleCue = null;
+    _visibleMisses = 0;
+  }
+
+  void _viewCue(String? text, int now) {
+    _previousCue = _currentCue;
+    final key = _cueKey(text);
+    _currentCue = key == null ? null : (key: key, at: now);
+    final visible = _visibleCue;
+    if (visible == null) return;
+    if (now - _visibleAt > _cueCaptureGapMs) {
+      _retireVisible(now);
+      return;
+    }
+    if (visible.key == key) {
+      _visibleAt = now;
+      _visibleMisses = 0;
+    } else if (++_visibleMisses >= 2 || (text != null && key == null)) {
+      _retireVisible(now);
+    }
+  }
+
+  bool visibleEcho(String text, int now) {
+    final candidate = _cueKey(text);
+    if (candidate == null) return false;
+    final current = _currentCue, preceding = _previousCue;
+    final visible = _visibleCue;
+    if (visible == null || now - _visibleAt > _cueCaptureGapMs) return false;
+    if (visible.key == candidate &&
+        (current == null || current.key == candidate || preceding?.key == candidate)) {
+      return true;
+    }
+    if (current == null || current.key != visible.key ||
+        now - current.at > _cueCaptureGapMs) return false;
+    // A full line can briefly read as a complete boundary fragment. Only
+    // reject that pending fragment if the very next capture restored the
+    // previously spoken whole line. Leave a genuinely new single row alone.
+    if (preceding != null &&
+        preceding.key == candidate &&
+        current.at - preceding.at <= _cueCaptureGapMs &&
+        visible.clauses.contains(candidate)) return true;
+    // An old pending candidate can complete after a different cue was
+    // delivered. Reject only with live evidence for that new spoken cue
+    // and no adjacent observation of the older one.
+    final retiredAt = _retiredCues[candidate];
+    return retiredAt != null && now - retiredAt <= _cueCaptureGapMs &&
+        preceding?.key != candidate;
+  }
+
+  bool _visibleReturn(String text, int now) {
+    final candidate = _cueKey(text);
+    final current = _currentCue, preceding = _previousCue;
+    return candidate != null &&
+        _retiredCues.containsKey(candidate) &&
+        _visibleCue?.key != candidate &&
+        current?.key == candidate &&
+        preceding?.key == candidate &&
+        now - current!.at <= _cueCaptureGapMs &&
+        current.at - preceding!.at <= _cueCaptureGapMs;
+  }
+
+  // A single utterance can be split into a question and a short action
+  // on the next scan. Keep its boundaries, not a global short-word ban.
+  static final _clause = RegExp(r'[？?，,！!：:；;。]\s*');
+  static final _action = RegExp(r'^[\u3400-\u9fff]{1,3}(?:一下|一遍|一次|看看|试试|試試)$');
+  static final _switch = RegExp(r'^[换換搀攙掺摻挽焕]一下$');
+  ({String head, String tail, String speaker, int time})? _split;
+
+  void _rememberSplit(String line, String speaker, int now) {
+    _split = null;
+    final cut = _clause
+        .allMatches(line)
+        .where((m) => m.end < line.length)
+        .lastOrNull;
+    if (cut == null) return;
+    final head = line
+        .substring(0, cut.start)
+        .toLowerCase()
+        .replaceAll(_noise, '');
+    final tail = line.substring(cut.end).replaceAll(_noise, '');
+    if (head.length >= 5 && _action.hasMatch(tail)) {
+      _split = (head: head, tail: tail, speaker: speaker, time: now);
+    }
+  }
+
+  bool _clipped(String body, String speaker, int now) {
+    final prior = _split;
+    if (prior == null ||
+        now - prior.time > 1450 ||
+        (speaker.isNotEmpty && speaker != prior.speaker))
+      return false;
+    if (body == prior.head || body == prior.tail) return true;
+    // Only accept a noisy action when the previously spoken verb is known.
+    return (prior.tail == '换一下' || prior.tail == '換一下') &&
+        _switch.hasMatch(body);
+  }
+
+  // Keep the actual output as the anchor, never the last rejected typo.
+  // A corrected pass can be split, merged, or clipped at a clause boundary.
+  ({String key, String original, String speaker, int time, Set<String> parts})?
+  _spoken;
+
+  void _rememberOutput(String line, String key, String speaker, int now) {
+    final parts = <String>{};
+    if (key.length >= 6 && key.length <= 120) {
+      for (final part in line.split(_clause)) {
+        final value = part.toLowerCase().replaceAll(_noise, '');
+        if (value.length >= 3 &&
+            value.length < key.length &&
+            !_meaning.hasMatch(value) &&
+            !_latin.hasMatch(value))
+          parts.add(value);
+      }
+    }
+    final current = _currentCue;
+    final cueKey = _cueKey(line);
+    if (speaker.isEmpty && cueKey != null && current?.key == cueKey) {
+      if (_visibleCue != null && cueKey != _visibleCue?.key) {
+        _retireVisible(now);
+      }
+      final clauses = <String>{};
+      for (final cut in _separator.allMatches(line)) {
+        final head = _cueKey(line.substring(0, cut.start));
+        final tail = _cueKey(line.substring(cut.end));
+        if (head != null && cueKey.length >= head.length + 4) clauses.add(head);
+        if (tail != null && cueKey.length >= tail.length + 4) clauses.add(tail);
+      }
+      _visibleCue = (key: cueKey, clauses: clauses);
+      _visibleAt = current!.at;
+      _visibleMisses = 0;
+    }
+    _spoken = (
+      key: key,
+      original: line,
+      speaker: speaker,
+      time: now,
+      parts: parts,
+    );
+  }
+
+  // Compare before punctuation stripping: a horizontal stroke can alternate
+  // between 一 and a dash. Never change the spoken text or fold numeric ranges.
+  static final _stroke = RegExp(r'[-—–](?=[\u3400-\u9fff])');
+  static final _numeric = RegExp(r'[0-9０-９〇零二两兩三四五六七八九十百千万萬亿億]');
+  static String _strokeKey(String text) => text
+      .toLowerCase()
+      .replaceAll(_stroke, '一')
+      .replaceAll(_noise, '')
+      .replaceAll('旳', '的');
+
+  // Compare only against the last accepted source. Require all content
+  // characters (including quantities and negations) to align exactly.
+  static final _particle = RegExp(r'[的旳昀]');
+  static String _core(String line) =>
+      _strokeKey(line).replaceAll(_particle, '');
+
+  bool _covered(String line, String speaker, int now) {
+    final last = _spoken;
+    if (last == null ||
+        last.speaker != speaker ||
+        now - last.time > 4000 ||
+        last.key.length < 9 ||
+        last.original.length > 160 ||
+        line.length < 8 ||
+        line.length > 160)
+      return false;
+    final a = _core(last.original), b = _core(line);
+    if (b.length < 8) return false;
+    if (a == b) return true;
+    // Require corroboration from a prior full reading. Never rewrite a
+    // name or other standalone text based on the first glyph alone.
+    if (now - last.time <= 3200 && a.length >= 10 && a.length == b.length &&
+        a.substring(1) == b.substring(1) &&
+        ((last.original.startsWith(RegExp(r'^首先[，,]')) &&
+          line.startsWith(RegExp(r'^百先[，,]'))) ||
+         (last.original.startsWith(RegExp(r'^百先[，,]')) &&
+          line.startsWith(RegExp(r'^首先[，,]'))))) return true;
+    // A second crop can contain only the last clause. Match complete
+    // boundaries, including decimal points, before it replaces the anchor.
+    if (now - last.time <= 3200 &&
+        b.length >= 9 &&
+        a.length >= b.length + 4 &&
+        a.endsWith(b) &&
+        _separator
+            .allMatches(last.original)
+            .any((cut) => _core(last.original.substring(cut.end)) == b))
+      return true;
+    if (now - last.time <= 1800 &&
+        a.length >= 12 &&
+        a.length == b.length &&
+        CaptionProof.visualRevision(a, b))
+      return true;
+    // A clipped prefix can end at any comma, including the second
+    // clause. Keep differences in numbers, negation and speaker intact.
+    if (now - last.time <= 1800 &&
+        a.startsWith(b) &&
+        a.length > b.length &&
+        RegExp(r'[，,、；;]$').hasMatch(line) &&
+        _separator
+            .allMatches(last.original)
+            .any((cut) => _core(last.original.substring(0, cut.start)) == b))
+      return true;
+    return false;
+  }
+
+  // A later frame may recover a leading clause after we already read
+  // the end of the line. Speak only the missing prefix, remember both.
+  static final _separator = RegExp(r'[、，；;]|(?<![0-9]),|,(?![0-9])');
+  String? _missingHead(String line, int now) {
+    final last = _spoken;
+    if (last == null ||
+        last.speaker.isNotEmpty ||
+        now - last.time > 1800 ||
+        last.key.length < 8 ||
+        line.length > 160 ||
+        line.length <= last.key.length ||
+        CaptionDecision.dialogue(line) != line)
+      return null;
+    for (final cut in _separator.allMatches(line)) {
+      if (cut.start < 3 || line.length - cut.end < 8) continue;
+      final tail = line.substring(cut.end).toLowerCase().replaceAll(_noise, '');
+      final comparable = _core(tail);
+      if ((tail == last.key ||
+              (comparable.length >= 8 && comparable == _core(last.original))) &&
+          RegExp(r'[一-鿿]').hasMatch(tail)) {
+        final head = line.substring(0, cut.start).trim();
+        if (head.replaceAll(_noise, '').length >= 3) return head;
+      }
+    }
+    return null;
+  }
+
+  bool _sameSource(String line, String key, String speaker, int now) {
+    final last = _spoken;
+    if (last == null ||
+        now - last.time > 1800 ||
+        last.speaker != speaker ||
+        key.length < 9 ||
+        key.length > 120 ||
+        last.key.length > 120)
+      return false;
+    final old = last.key;
+    if ((key.length - old.length).abs() == 1 &&
+        !_numeric.hasMatch(key) &&
+        !_numeric.hasMatch(old) &&
+        (_stroke.hasMatch(line) || _stroke.hasMatch(last.original))) {
+      final a = _strokeKey(last.original), b = _strokeKey(line);
+      if (a.length == b.length && (a == b || CaptionHistory.ocrVariant(a, b)))
+        return true;
+    }
+    // Re-cropping can start inside a reduplicated expression, e.g. 一遍遍.
+    if (key.length * 3 >= old.length * 2 &&
+        old.endsWith(key) &&
+        key[0] == key[1]) {
+      final lost = old.substring(0, old.length - key.length);
+      if (lost.endsWith('一') &&
+          !_meaning.hasMatch(lost.substring(0, lost.length - 1)) &&
+          !_latin.hasMatch(lost))
+        return true;
+    }
+    return false;
+  }
+
+  // A recovered particle inside an already spoken sentence is not new
+  // material. Require the complete trailing words to match.
+  static bool _restoredParticle(String old, String key) {
+    if (old.length < 10 || old.length > 120 || key.length != old.length + 1)
+      return false;
+    var i = 0;
+    while (i < old.length && old[i] == key[i]) {
+      i++;
+    }
+    return i >= 3 &&
+        i <= old.length - 4 &&
+        key[i] == '的' &&
+        old.substring(i) == key.substring(i + 1);
+  }
+
+  bool _revision(String key, String speaker, int now) {
+    final last = _spoken;
+    if (last == null ||
+        now - last.time > 1800 ||
+        (speaker.isNotEmpty && speaker != last.speaker))
+      return false;
+    if (key.length == 3 && now - last.time <= 850 && last.key == key)
+      return true;
+    if (now - last.time <= 1150) {
+      if (last.parts.contains(key)) return true;
+      // Reflow may isolate one noisy clause alongside a genuinely new line.
+      // Require a known boundary and visual support, never a fuzzy substring.
+      if (key.length >= 5 &&
+          last.parts.any((part) => CaptionProof.visualRevision(part, key)))
+        return true;
+    }
+    if (key.length < 6 && now - last.time > 950) return false;
+    return CaptionProof.visualRevision(last.key, key);
+  }
+
+  // A one-frame glitch around a quantity must not flush the previous
+  // candidate as a fresh utterance. Require a stable parallel number
+  // supporting the spoken value. Never rewrite or infer the new value.
+  static final _digits = RegExp(r'[0-9]+(?:[.,][0-9]+)*');
+  static final _quantity = RegExp(r'[零〇一二两兩三四五六七八九十百千萬万億亿0-9]+');
+  static final _unsafe = RegExp(r'[不没沒无無未非别別否]');
+  String? _held;
+  int _heldTime = -1;
+
+  // Compare whole integers only. Decimal values and compound units are
+  // deliberately left to the usual quantity-sensitive dialogue path.
+  static String _hanNumber(int n) {
+    const chars = '零一二三四五六七八九';
+    const units = ['', '十', '百', '千'];
+    final result = StringBuffer();
+    var zero = false;
+    final digits = n.toString();
+    for (var i = 0; i < digits.length; i++) {
+      final place = digits.length - 1 - i;
+      final digit = digits.codeUnitAt(i) - 48;
+      if (digit == 0) {
+        zero = true;
+        continue;
+      }
+      if (zero) result.write('零');
+      zero = false;
+      if (i != 0 || place != 1 || digit != 1) result.write(chars[digit]);
+      result.write(units[place]);
+    }
+    return result.toString();
+  }
+
+  bool holdQuantity(String line, int now, String? parallel, double score) {
+    final last = _spoken;
+    final previous = _held;
+    _held = null;
+    if (last == null ||
+        last.speaker.isNotEmpty ||
+        CaptionDecision.dialogue(line) != line ||
+        now - last.time > 4000 ||
+        score > .55 ||
+        parallel == null ||
+        line.length > 160 ||
+        last.original.length > 160)
+      return false;
+    final before = _core(last.original), after = _core(line);
+    if (before.length < 14 || before == after || before.length != after.length)
+      return false;
+    final numbers = _digits.allMatches(parallel);
+    if (numbers.length != 1) return false;
+    final value = numbers.single[0]!;
+    final n = int.tryParse(value);
+    if (n == null || n < 1 || n > 9999 || value != n.toString()) return false;
+    final han = _hanNumber(n);
+    for (final match in _quantity.allMatches(before)) {
+      if (match[0] != value && match[0]!.replaceAll(RegExp('[兩两]'), '二') != han)
+        continue;
+      if ((match.start > 0 && '.．点點'.contains(before[match.start - 1])) ||
+          (match.end < before.length && '.．点點'.contains(before[match.end])))
+        continue;
+      if (match.start < 4 ||
+          before.length - match.end < 4 ||
+          !after.startsWith(before.substring(0, match.start)) ||
+          !after.endsWith(before.substring(match.end)))
+        continue;
+      final changed = after.substring(match.start, match.end);
+      if (_unsafe.hasMatch(changed) || !_quantity.hasMatch(changed))
+        return false;
+      _held = after;
+      final confirmed = previous == after && now - _heldTime <= 900;
+      _heldTime = now;
+      return !confirmed;
+    }
+    return false;
+  }
+
+  // A pending weak candidate can be flushed on the *next* frame, after
+  // that frame has already returned to the spoken caption. Use the two
+  // observed frames, not a longer global cooldown or a word blacklist.
+  ({String key, int at, bool weak, bool once})? _frame, _beforeFrame;
+
+  void observeFrame(
+    String? line,
+    double score,
+    int now, {
+    String? visibleLine,
+  }) {
+    _viewCue(visibleLine ?? line, now);
+    final old = _frame;
+    _beforeFrame = old;
+    if (line == null || line.length > 160 ||
+        CaptionDecision.dialogue(line) != line) {
+      _frame = _beforeFrame = null;
+      return;
+    }
+    final key = _core(line);
+    _frame = (key: key, at: now, weak: score > 0 && score <= .55,
+      once: old == null || old.key != key);
+  }
+
+  bool staleFrame(String line, int now) {
+    final last = _spoken;
+    final live = _frame;
+    final past = _beforeFrame;
+    if (last == null || live == null || past == null ||
+        !past.weak || !past.once || last.speaker.isNotEmpty ||
+        now - last.time > 4000 || now - live.at > 850 ||
+        live.at - past.at > 1000 || line.length > 160 ||
+        CaptionDecision.dialogue(line) != line) return false;
+    final a = _core(last.original), b = _core(line);
+    if (a.length < 14 || a.length > 100 || live.key != a ||
+        past.key != b || b == a) return false;
+    // One or two mixed ASCII glyphs picked up from a neighbouring label.
+    if (b.endsWith(a) && b.length - a.length <= 3) {
+      final prefix = b.substring(0, b.length - a.length);
+      if (RegExp('[a-z]').hasMatch(prefix) && RegExp('[0-9]').hasMatch(prefix)
+          && RegExp(r'^[a-z0-9]+$').hasMatch(prefix)) return true;
+    }
+    var l = 0, r = 0;
+    while (l < a.length && l < b.length && a[l] == b[l]) { l++; }
+    while (r < a.length-l && r < b.length-l &&
+        a[a.length-1-r] == b[b.length-1-r]) { r++; }
+    if (l < 3 || r < 3) return false;
+    final lost = a.substring(l, a.length-r), gained = b.substring(l, b.length-r);
+    if (lost.length > 1 || gained.length > 1 ||
+        _unsafe.hasMatch(lost) || _unsafe.hasMatch(gained)) return false;
+    if (lost.isEmpty || gained.isEmpty) {
+      // A missing decimal digit plus an OCR-only stop in the middle of
+      // the previous quantity. A well-formed new numeric cue still passes.
+      if (gained.isNotEmpty || !RegExp('[0-9]').hasMatch(lost)) return false;
+      final compact = line.replaceAll(RegExp(r'\s+'), '');
+      return RegExp(r'[0-9]+[.．][0-9]+。').allMatches(compact).any(
+        (m) => _core(compact.substring(0, m.end)).length == l,
+      );
+    }
+    // Never conflate two valid quantities. Vision may replace one Han
+    // numeral with a non-numeral inside a compound number.
+    if (_quantity.hasMatch(lost) || _quantity.hasMatch(gained)) {
+      return _quantity.hasMatch(lost) && !_quantity.hasMatch(gained) &&
+          (_quantity.hasMatch(a[l-1]) || _quantity.hasMatch(a[l+1]));
+    }
+    return CaptionProof.visualRevision(a, b);
+  }
+
   int _turnStart = -1;
   void reset() {
     _turnStart = -1;
+    _visibleCue = null;
+    _retiredCues.clear();
+    _currentCue = _previousCue = null;
+    _visibleMisses = 0;
+    _frame = _beforeFrame = null;
+    _held = null;
+    _spoken = null;
+    _split = null;
     _recent.clear();
   }
 
   // Still reject exact echoes across a change of translation, but do not
   // merge two similar Chinese sentences belonging to distinct turns.
-  void newTurn(int now) => _turnStart = now;
+  void newTurn(int now) {
+    // A new utterance can be accepted in this very same millisecond.
+    // Invalidate old anchors by event order, not a timestamp comparison.
+    _turnStart = now;
+    _retireVisible(now);
+    _frame = _beforeFrame = null;
+    _held = null;
+    _spoken = null;
+    _split = null;
+  }
 
   String? filter(
     String text,
@@ -28,6 +514,52 @@ final class CaptionEcho {
     String? expanded,
   }) {
     _recent.removeWhere((entry) => now - entry.time > 4000);
+    // Two independent captures after a different spoken cue are evidence
+    // for a genuine repeated line, not the old callback.
+    if (!continuation && _visibleReturn(text, now)) {
+      final repeated = text.toLowerCase().replaceAll(_noise, '');
+      _recent.removeWhere((entry) => entry.speaker.isEmpty && entry.body == repeated);
+    }
+    // A full line may be marked as a continuation after a layout reset.
+    if (text == expanded) continuation = false;
+    // After one unreadable frame history can emit the tail of a caption
+    // as a continuation. Compare its full source before speaking that tail.
+    if (continuation && expanded != null) {
+      final whole = CaptionDecision.dialogue(expanded);
+      final key = whole.toLowerCase().replaceAll(_noise, '');
+      final label = expanded
+          .substring(0, expanded.length - whole.length)
+          .toLowerCase()
+          .replaceAll(_noise, '');
+      if (_covered(whole, label, now)) return null;
+      // A re-read of a split caption can look like a new suffix. Check the
+      // whole source, preserving actual extensions even by a single glyph.
+      final last = _spoken;
+      if (last != null &&
+          last.speaker == label &&
+          now - last.time <= 1800 &&
+          _restoredParticle(last.key, key))
+        return null;
+      if (last != null &&
+          key.length >= 4 &&
+          last.key.length == key.length &&
+          last.speaker == label &&
+          now - last.time <= (key.length < 6 ? 950 : 1800) &&
+          (last.key == key || CaptionProof.visualRevision(last.key, key)))
+        return null;
+      if (key.length >= 6 &&
+          _recent.any(
+            (e) =>
+                e.time > _turnStart &&
+                now - e.time <= 1800 &&
+                e.speaker == label &&
+                (e.body == key ||
+                    (e.body.length == key.length &&
+                        CaptionHistory.ocrVariant(e.body, key))),
+          )) {
+        return null;
+      }
+    }
     final result = <String>[];
     final lines = text.split('。').where((s) => s.trim().isNotEmpty).toList();
     // A line break may move on every pass. Remember both layouts.
@@ -36,7 +568,20 @@ final class CaptionEcho {
         lines.length > 1 &&
         joined.length >= 6 &&
         lines.every((s) => CaptionDecision.dialogue(s) == s);
-    if (wrapped && _recent.any((e) => e.body == joined && e.speaker.isEmpty)) {
+    // A second recognition can split the same caption at a new line break.
+    // Check the complete utterance before treating each piece as new speech.
+    if (wrapped && !continuation && _revision(joined, '', now)) return null;
+    if (wrapped &&
+        _recent.any(
+          (e) =>
+              e.speaker.isEmpty &&
+              (e.body == joined ||
+                  (!continuation &&
+                      e.time > _turnStart &&
+                      now - e.time <= 1500 &&
+                      joined.length == e.body.length &&
+                      CaptionHistory.ocrVariant(e.body, joined))),
+        )) {
       return null;
     }
     for (final line in lines) {
@@ -46,7 +591,36 @@ final class CaptionEcho {
           .toLowerCase()
           .replaceAll(_noise, '');
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
+      if (!continuation &&
+          (_covered(dialogue, speaker, now) ||
+              _clipped(body, speaker, now) ||
+              _revision(body, speaker, now) ||
+              _sameSource(dialogue, body, speaker, now)))
+        continue;
       final long = body.length >= 4;
+      // A short corrected phrase can reappear after a blank or layout reset.
+      // Do not extend this to ordinary replies or to a new dialogue turn.
+      final brief = const {
+        '白死',
+        '白死了',
+        '白死啊',
+        '新东西',
+        '新東西',
+        '东西',
+        '東西',
+        '多干点',
+        '多干點',
+      }.contains(body);
+      if (brief &&
+          !continuation &&
+          _recent.any(
+            (e) =>
+                (e.body == body || e.body.endsWith(body)) &&
+                e.time > _turnStart &&
+                now - e.time <= 950 &&
+                e.speaker == speaker,
+          ))
+        continue;
       final duplicate =
           long &&
           _recent.any(
@@ -63,39 +637,71 @@ final class CaptionEcho {
                         !continuation &&
                         now - e.time <= 2100 &&
                         !body.startsWith(e.body) &&
-                        CaptionHistory.ocrVariant(e.body, body)) ||
+                        (CaptionHistory.ocrVariant(e.body, body) ||
+                            (body.length < 6 &&
+                                now - e.time <= 1100 &&
+                                CaptionProof.advantage(e.body, body).abs() >=
+                                    2))) ||
                     (e.time > _turnStart &&
-                        body.length >= 6 &&
                         !continuation &&
-                        now - e.time <= 2200 &&
+                        (body.length >= 6
+                            ? now - e.time <= 2200
+                            : now - e.time <= 1100 &&
+                                  (e.body.endsWith(body) ||
+                                      e.body.startsWith(body))) &&
                         e.body.length > body.length &&
                         e.body.contains(body) &&
                         body.length * 2 >= e.body.length &&
                         !_meaning.hasMatch(e.body.replaceFirst(body, '')) &&
-                        !RegExp(r'[a-z]').hasMatch(e.body))),
+                        !_latin.hasMatch(e.body))),
           );
       if (duplicate) continue;
-      result.add(line);
-      if (long) _recent.add((body: body, speaker: speaker, time: now));
+      final head = !continuation && lines.length == 1
+          ? _missingHead(line, now)
+          : null;
+      result.add(head ?? line);
+      if (head != null) {
+        _recent.add((
+          body: head.toLowerCase().replaceAll(_noise, ''),
+          speaker: speaker,
+          time: now,
+        ));
+      }
+      if (long || brief) _recent.add((body: body, speaker: speaker, time: now));
     }
-    // History emits only the new suffix of a running line. Also remember
-    // the complete caption so its return after an OCR gap is silent.
-    if (continuation && expanded != null && result.isNotEmpty) {
-      final dialogue = CaptionDecision.dialogue(expanded);
+    // Update the anchor only after checking all rows against the same
+    // previous caption. Keep the full source when only the suffix was read.
+    if (result.isNotEmpty) {
+      final rolling = continuation && expanded != null;
+      final line = rolling
+          ? expanded
+          : lines.length == 1
+          ? lines.single
+          : result.last;
+      final dialogue = CaptionDecision.dialogue(line);
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
-      final speaker = expanded
-          .substring(0, expanded.length - dialogue.length)
+      final speaker = line
+          .substring(0, line.length - dialogue.length)
           .toLowerCase()
           .replaceAll(_noise, '');
-      if (body.length >= 6)
+      _rememberOutput(dialogue, body, speaker, now);
+      _rememberSplit(dialogue, speaker, now);
+      if (rolling && body.length >= 6)
         _recent.add((body: body, speaker: speaker, time: now));
+    }
+    if (result.length > 1 &&
+        lines.length == result.length &&
+        lines.every((s) => CaptionDecision.dialogue(s) == s)) {
+      _rememberOutput(text, joined, '', now);
+      _rememberSplit(text, '', now);
     }
     if (wrapped) _recent.add((body: joined, speaker: '', time: now));
     if (_recent.length > 16) _recent.removeRange(0, _recent.length - 16);
     return result.isEmpty ? null : result.join('。');
   }
 
-  static final _meaning = RegExp(r'[0-9０-９不沒没無无未非別别一二三四五六七八九十]');
+  static final _latin = RegExp(r'[a-zａ-ｚ]');
+  static final _meaning = RegExp(r'[0-9０-９不沒没無无未非別别零〇一二两兩三四五六七八九十百千万萬亿億]');
 }
 
 /// A logo stays put while nearby dialogue changes. Track upper and lower
@@ -171,9 +777,18 @@ final class EnglishFallback {
       text.length <= 160;
 
   bool newChineseTurn = false;
+  String? stableParallel;
+  static final _spacing = RegExp(r'\s+');
+  int _parallelAt = -10000;
   static bool _differentSentence(String before, String after) {
     Set<String> words(String s) =>
         _word.allMatches(s.toLowerCase()).map((m) => m[0]!).toSet();
+    // Spaces inside English words often disappear between scans.
+    // Preserve word order and digits when checking for this artifact.
+    final spaces = RegExp(r'\s+');
+    if (before.toLowerCase().replaceAll(spaces, '') ==
+        after.toLowerCase().replaceAll(spaces, ''))
+      return false;
     final a = words(before);
     final b = words(after);
     return a.difference(b).length >= 2 && b.difference(a).length >= 2;
@@ -207,6 +822,7 @@ final class EnglishFallback {
     int now,
   ) {
     newChineseTurn = false;
+    stableParallel = null;
     if (chinese.isNotEmpty) {
       final primary = chinese.reduce((a, b) => a.height >= b.height ? a : b);
       final previous = _primary;
@@ -230,6 +846,15 @@ final class EnglishFallback {
               prior != null &&
               _near(prior, other) &&
               _differentSentence(prior.text, other.text);
+          if (chinese.length == 1 &&
+              prior != null &&
+              now - _parallelAt <= 950 &&
+              _near(prior, other) &&
+              prior.text.toLowerCase().replaceAll(_spacing, '') ==
+                  other.text.toLowerCase().replaceAll(_spacing, '')) {
+            stableParallel = other.text;
+          }
+          _parallelAt = now;
           _translation = other;
           break;
         }
