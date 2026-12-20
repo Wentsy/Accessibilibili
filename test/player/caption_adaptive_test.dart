@@ -2,7 +2,7 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_context.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/caption_decision.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
-import 'package:flutter_test/flutter_test.dart';
+import 'package:test/test.dart';
 
 void main() {
   test('decimal clause crops do not replace the full spoken anchor', () {
@@ -298,6 +298,65 @@ void main() {
       expect(e.staleFrame(entry.$1, 2250), entry.$2);
       e.observeFrame(null, 0, 2300);
       expect(e.staleFrame(entry.$1, 2400), false);
+    }
+  });
+
+  test('internal particle is a revision but appended words stay new', () {
+    final d = CaptionDecision();
+    const clipped = '設計師整理新展場所有圖紙才能開工';
+    const full = '設計師整理新展場的所有圖紙才能開工';
+    expect(d.observe(clipped, .5), null);
+    expect(d.sameReading(full, changedTranslation: true), true);
+    expect(d.observe(full, 1), null);
+    expect(d.flush(), full);
+    expect(d.observe(clipped, .5), null);
+    expect(d.sameReading('$full了', changedTranslation: true), false);
+    expect(d.sameReading(full.replaceFirst('整理', '不整理')), false);
+    d.reset();
+    d.observe('Sam：$clipped', .5);
+    expect(d.sameReading('Katie：$full', changedTranslation: true), false);
+  });
+
+  test('a long visible cue is not resent on the first missed frame', () {
+    final e = CaptionEcho();
+    const line = '所有參觀者都可以帶著自備的餐具進場';
+    e.observeFrame(line, .8, 100);
+    expect(e.filter(line, 150, continuation: false), line);
+    for (int t = 500; t <= 6000; t += 500) {
+      e.observeFrame(line, .8, t);
+    }
+    expect(e.visibleEcho(line, 6200), true);
+    e.observeFrame(null, 0, 6450);
+    expect(e.visibleEcho(line, 6500), true);
+    e.observeFrame(null, 0, 6700);
+    e.observeFrame(line, .8, 6900);
+    expect(e.visibleEcho(line, 6900), false);
+    e.reset();
+    expect(e.visibleEcho(line, 6900), false);
+  });
+
+  test('a missing stroke in a discourse marker is not another cue', () {
+    final e = CaptionEcho();
+    const line = '首先，參觀者會收到展覽的說明資料';
+    const variation = '百先，參觀者會收到展覽的說明資料';
+    expect(e.filter(line, 500, continuation: false), line);
+    expect(e.filter(variation, 2400, continuation: false), null);
+    e.newTurn(3200);
+    expect(e.filter('百先，留下來整理設備好嗎', 3500, continuation: false),
+        '百先，留下來整理設備好嗎');
+  });
+
+  test('context repairs aspect glyphs without replacing the look verb', () {
+    expect(CaptionProof.clean('要記看那句話'), '要記著那句話');
+    expect(CaptionProof.clean('我就當看你的面。'), '我就當著你的面。');
+    for (final literal in [
+      '拿筆記看看',
+      '每當看他的臉就想笑',
+      '我仔細看這些展品',
+      '拉扯時應適當看她的面色',
+      '發行百先科技',
+    ]) {
+      expect(CaptionProof.clean(literal), literal);
     }
   });
 

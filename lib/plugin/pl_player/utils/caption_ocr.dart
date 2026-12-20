@@ -405,8 +405,10 @@ final class CaptionOcr {
 
   void _deliver(List<String> lines) {
     final at = _position;
+    final now = _clock.elapsedMilliseconds;
     if (lines.length == 1 &&
-        _echo.staleFrame(lines.single, _clock.elapsedMilliseconds)) {
+        (_echo.staleFrame(lines.single, now) ||
+            _echo.visibleEcho(lines.single, now))) {
       log.add(at, 'reboundSkip', {'text': CaptionLog.clip(lines.single)});
       return;
     }

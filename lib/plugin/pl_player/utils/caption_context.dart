@@ -12,6 +12,18 @@ final class CaptionEcho {
   );
   final _recent = <({String body, String speaker, int time})>[];
 
+  // A long onscreen caption can outlive the speech-time echo window.
+  // Refresh exact evidence only while it is actually seen; allow one
+  // missed capture, not a new subtitle or an intentional later repeat.
+  String? _visibleKey;
+  int _visibleAt = -1;
+  int _visibleBlanks = 0;
+
+  bool visibleEcho(String text, int now) =>
+      _visibleKey != null && _visibleBlanks <= 1 &&
+      now - _visibleAt <= 1400 && CaptionDecision.dialogue(text) == text &&
+      _strokeKey(text).length >= 8 && _strokeKey(text) == _visibleKey;
+
   // A single utterance can be split into a question and a short action
   // on the next scan. Keep its boundaries, not a global short-word ban.
   static final _clause = RegExp(r'[？?，,！!：:；;。]\s*');
@@ -65,6 +77,11 @@ final class CaptionEcho {
           parts.add(value);
       }
     }
+    final visible = _frame;
+    if (speaker.isEmpty && visible != null && visible.key == _strokeKey(line)) {
+      _visibleKey = visible.key;
+      _visibleAt = visible.at;
+    }
     _spoken = (
       key: key,
       original: line,
@@ -103,6 +120,14 @@ final class CaptionEcho {
     final a = _core(last.original), b = _core(line);
     if (b.length < 8) return false;
     if (a == b) return true;
+    // Require corroboration from a prior full reading. Never rewrite a
+    // name or other standalone text based on the first glyph alone.
+    if (now - last.time <= 3200 && a.length >= 10 && a.length == b.length &&
+        a.substring(1) == b.substring(1) &&
+        ((last.original.startsWith(RegExp(r'^首先[，,]')) &&
+          line.startsWith(RegExp(r'^百先[，,]'))) ||
+         (last.original.startsWith(RegExp(r'^百先[，,]')) &&
+          line.startsWith(RegExp(r'^首先[，,]'))))) return true;
     // A second crop can contain only the last clause. Match complete
     // boundaries, including decimal points, before it replaces the anchor.
     if (now - last.time <= 3200 &&
@@ -310,10 +335,17 @@ final class CaptionEcho {
     _beforeFrame = old;
     if (line == null || line.length > 160 ||
         CaptionDecision.dialogue(line) != line) {
+      if (++_visibleBlanks >= 2 || line != null) _visibleKey = null;
       _frame = _beforeFrame = null;
       return;
     }
     final key = _strokeKey(line);
+    if (_visibleKey == key) {
+      _visibleAt = now;
+    } else {
+      _visibleKey = null;
+    }
+    _visibleBlanks = 0;
     _frame = (key: key, at: now, weak: score > 0 && score <= .55,
       once: old == null || old.key != key);
   }
@@ -365,6 +397,8 @@ final class CaptionEcho {
   int _turnStart = -1;
   void reset() {
     _turnStart = -1;
+    _visibleKey = null;
+    _visibleBlanks = 0;
     _frame = _beforeFrame = null;
     _held = null;
     _spoken = null;
@@ -378,6 +412,8 @@ final class CaptionEcho {
     // A new utterance can be accepted in this very same millisecond.
     // Invalidate old anchors by event order, not a timestamp comparison.
     _turnStart = now;
+    _visibleKey = null;
+    _visibleBlanks = 0;
     _frame = _beforeFrame = null;
     _held = null;
     _spoken = null;

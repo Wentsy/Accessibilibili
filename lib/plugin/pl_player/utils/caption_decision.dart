@@ -20,6 +20,20 @@ final class CaptionDecision {
   static final _meaning = RegExp('${_number.pattern}|[不沒没無无未非別别]');
   static String _key(String value) =>
       value.toLowerCase().replaceAll(_noise, '');
+  // A missing internal attributive particle is a recognition revision,
+  // not an extension. Keep the text on both sides and speaker intact.
+  static bool _particleRepair(String full, String short) {
+    if (short.length < 8 || full.length != short.length + 1 ||
+        full.length > 100) return false;
+    var i = 0;
+    while (i < short.length && full[i] == short[i]) {
+      i++;
+    }
+    return i >= 3 && short.length - i >= 2 &&
+        full[i] == '的' && _han.hasMatch(short[i - 1]) &&
+        _han.hasMatch(short[i]) && short.substring(i) == full.substring(i + 1);
+  }
+
   final _votes = <String, ({String text, double score, int count})>{};
   // Keep observations for one visible turn, independent of the OCR pass.
   // Do not let fuzzy matches chain across successive dialogue.
@@ -247,6 +261,9 @@ final class CaptionDecision {
       return false;
     final key = _key(dialogue(text));
     if (key == anchor) return true;
+    if (_particleRepair(key, anchor) || _particleRepair(anchor, key)) {
+      return true;
+    }
     final prior = _spoken ?? _votes[anchor]?.text;
     if (prior != null &&
         (_tail(prior, key) ||
@@ -288,6 +305,16 @@ final class CaptionDecision {
     final speaker = label?.group(1)?.toLowerCase();
     var key = _key(text.substring(label?.end ?? 0));
     final anchor = _anchor;
+    final initial = anchor == null ? null : _votes[anchor];
+    if (same && anchor != null && _spoken == null && initial != null &&
+        _particleRepair(key, anchor) && confidence >= initial.score - .10) {
+      _anchor = key;
+      _votes.clear();
+      _votes[key] = (text: text, score: confidence, count: 1);
+      _samples++;
+      if (_samples >= 3) return flush();
+      return null;
+    }
     // Also tolerate a dropped colon after a previously identified name.
     if (speaker == null && _speaker != null && anchor != null) {
       final prefix = _key(_speaker!);

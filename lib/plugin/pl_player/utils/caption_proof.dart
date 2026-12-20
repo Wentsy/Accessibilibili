@@ -515,6 +515,14 @@ abstract final class CaptionProof {
   static final _variety = RegExp(r'各柙(?=奇|物|各|不|新|用|形|颜|顏)');
   static final _decades = RegExp(r'(?<=[几幾])才(?=年[来來前后後])');
   static final _hidden = RegExp(r'臧看(?=[一两兩几幾][堆排个個件把本只隻])');
+  // Restore unambiguous grammatical uses only; leave verbs like 看看,
+  // 觀看 and constructions like 每當看見 untouched.
+  static final _rememberParticle = RegExp(
+    r'(?:^|(?<=[，。！？：；,!?;着著必会會要得需仍还還须須都牢]))([记記])看(?=[这這那](?:些|句[话話]|件事)|每[一件个個]|[这這那][个個](?:教[训訓]|道理))',
+  );
+  static final _facingParticle = RegExp(
+    r'(^|[，。！？：；,!?;]|[要就非得敢能可])[當当]看(?=[你我他她它](?:[们們])?的?面(?:[，。！？：；,!?;]|$))',
+  );
   static final _stateTraditional = RegExp(r'[鋪點陳燈軟牆氣]');
   static final _dePair = RegExp(r'^(?:的[旳昀朐眗]|[旳昀朐眗]的)$');
   static final _step = RegExp(
@@ -573,6 +581,14 @@ abstract final class CaptionProof {
         .replaceAll(_meal, '餐')
         .replaceAllMapped(_attribute, (m) => '${m[1]}的');
     if (line.contains('看')) {
+      line = line.replaceAllMapped(
+        _rememberParticle,
+        (m) => m[1] == '記' ? '記著' : '记着',
+      );
+      line = line.replaceAllMapped(_facingParticle, (m) {
+        final traditional = m[0]!.endsWith('當看');
+        return '${m[1]}${traditional ? "當著" : "当着"}';
+      });
       line = line.replaceAll(_hidden, '藏看');
       line = line.replaceAllMapped(
         _state,
