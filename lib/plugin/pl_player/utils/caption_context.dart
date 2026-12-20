@@ -659,7 +659,13 @@ final class CaptionEcho {
                     speaker == e.speaker ||
                     (e.body == body &&
                         now - e.time <= 2000 &&
-                        CaptionDecision.similarLabel(speaker, e.speaker))) &&
+                        (CaptionDecision.similarLabel(speaker, e.speaker) ||
+                            (now - e.time <= 650 &&
+                                body.length >= 8 &&
+                                speaker.length == 3 &&
+                                e.speaker.length == 3 &&
+                                speaker.replaceAll('q', 'o') ==
+                                    e.speaker.replaceAll('q', 'o'))))) &&
                 ((e.body == body &&
                         (body.length >= 6 || now - e.time <= 1500)) ||
                     (e.time > _turnStart &&
@@ -798,6 +804,9 @@ final class EnglishFallback {
     r'https?://|www\.|[\u3400-\u9fff@\\{}<>|=]|[a-z0-9]\.(com|org|net|exe|io|ai)\b|[A-Za-z]:/|[/]{2}',
     caseSensitive: false,
   );
+  // A lone OCR icon followed by a title in a busy desktop view.
+  // Keep pronouns and articles, and avoid filtering ordinary speech.
+  static final _iconTitle = RegExp(r'^[B-HJ-Z]\s+[A-Z][a-z]+(?:\s+[A-Z][a-z]+){1,3}$');
   static final _plain = RegExp(r'''^[A-Za-z0-9\s.,!?:;…“”'"‘’()\-–—%+&/]+$''');
   static bool eligible(String text) =>
       _plain.hasMatch(text) &&
@@ -899,6 +908,7 @@ final class EnglishFallback {
               row.height <= .32 &&
               row.y <= .85 &&
               eligible(row.text) &&
+              !(rows.length >= 3 && _iconTitle.hasMatch(row.text)) &&
               _allowed(row),
         )
         .toList();

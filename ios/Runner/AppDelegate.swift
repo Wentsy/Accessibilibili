@@ -769,7 +769,16 @@ private enum CaptionVision {
     // Reuse the existing first pass, preserving full-width relocation
     // surveys and a normal fallback if the brighter layer is unreadable.
     let layered = (focused || (learned && top < 1.29)) && ink().layered
-    let measured = focused || layered ? fit() : nil
+    // Side panels and a playback bar can pull both retries off center.
+    // Reserve the short recovery pass for the learned baseline, leaving
+    // the wider retry and normal survey free to relocate the subtitle.
+    let shortCrop = learned && focused && focusWidth < 0.5 && baseline < 0.30
+    var measured = focused || layered ? fit() : nil
+    if shortCrop, let fitBox = measured,
+       abs((fitBox.left + fitBox.right) / 2 - 0.5) > 0.05 || fitBox.right - fitBox.left > 0.50 {
+      measured = nil
+    }
+    let cropLow = shortCrop ? max(retryLow, baseline - 0.074) : retryLow
     let isolate = layered && measured != nil
     // A row of colored icons can defeat the normal crop estimator.
     // Try a brighter foreground on the first recovery width only.
@@ -779,7 +788,7 @@ private enum CaptionVision {
       ? ink().colorClutter : (!ink().colorClutter && ink().brightText))
     let narrowFirst = focused || isolate
     var lines = narrowFirst
-      ? recognize(frame, bottom: retryLow, top: retryHigh, pass: .white,
+      ? recognize(frame, bottom: cropLow, top: retryHigh, pass: .white,
                   verify: true, window: measured, isolate: isolate, suppressIcons: suppressIcons, fallbackWidth: focusWidth)
       : read(first)
     // During a survey, desktop labels outside the learned subtitle row
@@ -1039,14 +1048,8 @@ private enum CaptionVision {
         let hanCount = candidate.string.unicodeScalars.filter {
           (0x3400...0x9FFF).contains($0.value)
         }.count
-        // A question about a name can have only two Chinese characters.
-        // Keep the centered crop and Dart's second-frame confirmation.
-        if hanCount < 3 {
-          guard hanCount == 2, abs(box.midX - 0.5) < 0.08,
-                candidate.string.range(
-                  of: #"^\s*(?:[A-Za-z][\w.-]{0,15}\s*[:：]\s*)?[A-Za-z][A-Za-z'’-]{1,19}\s*\p{Han}\s*\p{Han}[?？!！。]?\s*$"#,
-                  options: .regularExpression) != nil else { continue }
-        }
+        // Check the name after joining. Vision may return it separately.
+        guard hanCount >= 2 else { continue }
       }
       // A tiny corner credit can share the English subtitle baseline.
       // Remove it before joining fragments, while its own bounds are known.
@@ -1074,6 +1077,16 @@ private enum CaptionVision {
         guard span.minX > (inset + margin) / bounds.width,
               span.maxX < (end - margin) / bounds.width,
               abs(span.midX - center) < 0.065 else { return }
+      }
+      if confidence < 0.45 {
+        let line = words.joined(separator: " ")
+        let count = line.unicodeScalars.filter { (0x3400...0x9FFF).contains($0.value) }.count
+        if count < 3 {
+          guard abs(span.midX - 0.5) < 0.08,
+                line.range(
+                  of: #"^\s*(?:[A-Za-z][\w.-]{0,15}\s*[:：]\s*)?[A-Za-z][A-Za-z'’-]{1,19}\s*\p{Han}\s*\p{Han}[?？!！。]?\s*$"#,
+                  options: .regularExpression) != nil else { return }
+        }
       }
       // Vary only one fragment. Do not synthesize combinations of guesses.
       var choices: [String] = []
