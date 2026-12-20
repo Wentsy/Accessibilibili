@@ -169,6 +169,21 @@ final class CaptionInk {
   static final _latin = RegExp(r'[A-Za-z]');
   static final _edge = RegExp(r'^[a-zA-Z\s“「.\-]+|[a-zA-Z\s”」.\-]+$');
   static final _acronym = RegExp(r'[A-Z]{2,}');
+  static final _attachedNoise = RegExp(r'^[a-z]{1,6}$');
+  static final _compactMixed = RegExp(
+    r'^(?=.{3,11}$)[\u3400-\u9fff]{1,5}[A-Z]{2,5}[\u3400-\u9fff]{0,4}[。！？!?]?$',
+  );
+
+  // Only called on an isolated, centered colored subtitle.
+  static bool compact(String text, num score, String? other, num otherScore) {
+    final key = text.replaceAll(_space, '');
+    if (!_compactMixed.hasMatch(key) ||
+        _han.allMatches(key).length < 2 ||
+        score < .45)
+      return false;
+    if (other == null) return score >= .8;
+    return otherScore >= .45 && key == other.replaceAll(_space, '');
+  }
 
   // Do not let the unfiltered pass put a smaller background label back.
   // Require agreement on all dialogue, including punctuation and numbers.
@@ -218,6 +233,7 @@ final class CaptionInk {
     num otherScore, {
     Iterable<String> choices = const [],
     Iterable<String> alternateChoices = const [],
+    bool colorSeparated = false,
     bool isolated = false,
     bool alternateIsolated = false,
   }) {
@@ -231,6 +247,15 @@ final class CaptionInk {
         otherScore >= .75 &&
         otherScore >= score + .05)
       return other;
+    // Do not add background fragments back from the ordinary exposure
+    // when the Han characters, numbers and existing Latin text agree.
+    if (colorSeparated &&
+        score >= .45 &&
+        b.length > a.length &&
+        _han.allMatches(a).length >= 3 &&
+        a.replaceAll(_latin, '') == b.replaceAll(_latin, '') &&
+        _attachedNoise.hasMatch(other.replaceFirst(first, '')))
+      return first;
     if (isolated && score >= .45 && _layerMatch(a, b)) return first;
     if (alternateIsolated && otherScore >= .45 && _layerMatch(b, a))
       return other;

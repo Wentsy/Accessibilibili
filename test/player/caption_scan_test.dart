@@ -3,6 +3,27 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('brief mixed cues require agreement or a strong isolated reading', () {
+    expect(CaptionInk.compact('更新 API 了', .5, '更新API了', .5), true);
+    expect(CaptionInk.compact('打開 GPS', .9, null, 0), true);
+    expect(CaptionInk.compact('打開 GPS', .5, null, 0), false);
+    expect(CaptionInk.compact('更新 API', .9, '更新 ABI', .9), false);
+    expect(CaptionInk.compact('按 A', .95, null, 0), false);
+  });
+  test('retain a color layer without swallowing genuine terms', () {
+    String pick(String b) => CaptionInk.choose(
+      '先試試這個',
+      .5,
+      b,
+      .5,
+      colorSeparated: true,
+      isolated: true,
+    );
+    expect(pick('先試試這個nts'), '先試試這個');
+    expect(pick('先試試這個 AI'), '先試試這個 AI');
+    expect(pick('先試試這個 3'), '先試試這個 3');
+    expect(pick('先試試這個工具'), '先試試這個工具');
+  });
   test('edge model requires an intact alternative and a close vote', () {
     for (final (full, clear) in [
       ('Select ite今天準備出發', '今天準備出發'),

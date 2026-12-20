@@ -2,6 +2,7 @@ import 'caption_evidence.dart';
 import 'caption_pairs.dart';
 import 'caption_rank_weights.dart';
 import 'caption_shapes.dart';
+import 'caption_review_weights.dart';
 
 /// Rank actual OCR hypotheses. Never construct a phrase by mixing candidates.
 abstract final class CaptionProof {
@@ -348,6 +349,38 @@ abstract final class CaptionProof {
     return _deContext.hasMatch(short.substring(0, i));
   }
 
+  // Only rank two observed readings, never manufacture a replacement
+  // or relax a speaker, negation, or number boundary.
+  static int _reviewed(String a, String b) {
+    if (a == b || a.length > 120 || b.length > 120) return 0;
+    a = a.replaceAll(_reviewSpaces, '');
+    b = b.replaceAll(_reviewSpaces, '');
+    if (a.length < 4 || a.length != b.length) return 0;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      if (!reviewedPairs.contains(a[i] + b[i]) &&
+          !reviewedPairs.contains(b[i] + a[i]))
+        return 0;
+      if (_protected.hasMatch(a[i]) ||
+          _protected.hasMatch(b[i]) ||
+          a.substring(i + 1) != b.substring(i + 1))
+        return 0;
+      var delta = 0, hits = 0;
+      for (final offset in const [-2, -1, 1, 2]) {
+        final j = i + offset;
+        if (j < 0 || j >= a.length) continue;
+        final left = contextWeights['$offset${a[i]}${a[j]}'] ?? 0;
+        final right = contextWeights['$offset${b[i]}${b[j]}'] ?? 0;
+        if (left * right < 0) hits++;
+        delta += right - left;
+      }
+      return hits >= 2 && delta.abs() >= 100 ? delta.sign : 0;
+    }
+    return 0;
+  }
+
+  static final _reviewSpaces = RegExp(r'\s+');
+
   static int _votePreference(String a, String b) {
     if (a.length < 5 ||
         a.length > 120 ||
@@ -383,6 +416,8 @@ abstract final class CaptionProof {
     final prior = advantage(a, b);
     if (prior != 0 || a.length < 4 || a.length > 120 || a.length != b.length)
       return prior;
+    final reviewed = _reviewed(a, b);
+    if (reviewed != 0) return reviewed;
     for (var i = 0; i < a.length; i++) {
       if (a[i] == b[i]) continue;
       if (!_shapePair(a.codeUnitAt(i), b.codeUnitAt(i)))
@@ -410,7 +445,8 @@ abstract final class CaptionProof {
     if (score == .5 && otherScore == .5) {
       if (_hasParticle(first, other)) return first;
       if (_hasParticle(other, first)) return other;
-      final vote = _votePreference(first, other);
+      final local = _reviewed(first, other);
+      final vote = local != 0 ? local : _votePreference(first, other);
       if (vote != 0 && advantage(first, other) == 0)
         return vote > 0 ? other : first;
     }
@@ -427,6 +463,13 @@ abstract final class CaptionProof {
   // observation. Keep this deliberately much narrower than the pair model.
   static const _errors = {
     '似昀，': '似的，',
+    '几于没': '几乎没',
+    '几子没': '几乎没',
+    '往口快进': '往回快进',
+    '信不试了': '信不过了',
+    '都信不试': '都信不过',
+    '到底在帮嘛': '到底在干嘛',
+    '做到这一步前呢': '做到这一步的呢',
     '北亰': '北京',
     '快䬸店': '快餐店',
     '快餮店': '快餐店',
@@ -555,6 +598,11 @@ abstract final class CaptionProof {
   );
   static final _describe = RegExp(r'(以|法|能|好|来|來|去|怎么|怎麼|如何)形谷');
 
+  static final _team = RegExp(r'(?<=[个整组建])國队(?=管理|的|合作|成员|建设|精神|协作)');
+  static final _badParticle = RegExp(
+    r'(们)飽(?=潜力|能力|工作|意见)|([疯瘋]狂)[钓釣约約](?=[。！？!?，,]|$)',
+  );
+
   static String clean(String s) {
     var line = _fixActions(s.trim().replaceFirst(_gamePrefix, ''));
     if (line.length >= 16 && line.length <= 160) {
@@ -626,6 +674,9 @@ abstract final class CaptionProof {
     if (line.contains('死')) {
       line = line.replaceAllMapped(_inVain, (m) => '${m[1]}白死');
     }
+    line = line
+        .replaceAll(_team, '团队')
+        .replaceAllMapped(_badParticle, (m) => '${m[1] ?? m[2]}的');
     line = line.replaceFirstMapped(_strayOverlay, (m) => m[1]!);
     return line.replaceAllMapped(_typos, (m) => _errors[m[0]]!);
   }

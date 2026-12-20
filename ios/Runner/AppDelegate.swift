@@ -786,11 +786,18 @@ private enum CaptionVision {
     // bright text. Preserve a normal exposure for at least one retry.
     let suppressIcons = focused && !isolate && (focusWidth < 0.5
       ? ink().colorClutter : (!ink().colorClutter && ink().brightText))
-    let narrowFirst = focused || isolate
+    // Keep periodic wide surveys. Only isolate a centered color on a
+    // known band, and fall back to the original image on a miss.
+    let tint = learned && (focused || top < 1.29) ? ink().tint : nil
+    if tint != nil { measured = fit() }
+    let narrowFirst = focused || isolate || tint != nil
     var lines = narrowFirst
-      ? recognize(frame, bottom: cropLow, top: retryHigh, pass: .white,
-                  verify: true, window: measured, isolate: isolate, suppressIcons: suppressIcons, fallbackWidth: focusWidth)
+      ? recognize(frame, bottom: cropLow, top: retryHigh, pass: tint == nil ? .white : .color,
+                  tint: tint, verify: true, window: measured, isolate: isolate || tint != nil, suppressIcons: suppressIcons, fallbackWidth: focusWidth)
       : read(first)
+    if let hue = tint {
+      for i in lines.indices { lines[i]["tint"] = hue }
+    }
     // During a survey, desktop labels outside the learned subtitle row
     // must not consume the one available narrow retry.
     let checkBand = !narrowFirst && learned && first == .normal
@@ -835,7 +842,7 @@ private enum CaptionVision {
       if probe == nil, chinese.count == 1, !needsRecovery, let text = lines[index]["text"] as? String, text != previous,
          ProcessInfo.processInfo.systemUptime - started < 0.22 {
         let radius = min(0.22, max(0.10, height * 0.86))
-        let check: Pass = narrowFirst || first == .white ? .color : .white
+        let check: Pass = tint != nil ? .normal : (narrowFirst || first == .white ? .color : .white)
         // Never crop out a name or digits already seen in the survey.
         var verification: CaptionWindow?
         if check == .white, let candidate = CaptionWindow.fit(strokes.columns, generous: false),
@@ -879,6 +886,7 @@ private enum CaptionVision {
     let sharpness: Double
     let colorClutter: Bool
     let brightText: Bool
+    let tint: Int?
   }
 
   private static func whiteColumns(_ frame: CVPixelBuffer, y: CGFloat) -> Profile {
@@ -900,6 +908,9 @@ private enum CaptionVision {
                      format: .RGBA8, colorSpace: CGColorSpaceCreateDeviceRGB())
     }
     var columns = [UInt8](repeating: 0, count: 448)
+    // Six opponent directions (R,G,B and their complements). Use the
+    // existing tiny sample. Reject solid fills, edge logos and scattered UI.
+    var colors = [UInt8](repeating: 0, count: 6 * 448)
     var bright = [UInt32](repeating: 0, count: 56)
     var visible = bright
     var white = 0, core = 0, colored = 0, highlights = 0
@@ -908,6 +919,15 @@ private enum CaptionVision {
       for x in 32..<480 {
         let i = (row * 512 + x) * 4
         let value = min(pixels[i], pixels[i + 1], pixels[i + 2])
+        let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
+        let high = max(r,g,b), low = min(r,g,b)
+        if high >= 130 && high - low >= 68 {
+          let mid = r + g + b - high - low
+          let primary = high - mid >= mid - low
+          let extreme = primary ? high : low
+          let hue = (primary ? 0 : 3) + (r == extreme ? 0 : (g == extreme ? 1 : 2))
+          colors[hue * 448 + x - 32] += 1
+        }
         if x >= 156 && x < 356 {
           if value > 205 { highlights += 1 }
           if Int(max(pixels[i], pixels[i + 1], pixels[i + 2])) - Int(value) > 65 {
@@ -928,10 +948,27 @@ private enum CaptionVision {
     // sharpening saturated edges or amplifying a nearly empty strip.
     let fraction = Double(core) / Double(max(1, white))
     let sharpness = white < 96 || fraction > 0.65 ? 0.15 : (fraction < 0.3 ? 0.42 : 0.30)
+    var tint: Int?
+    var best = 0
+    for hue in 0..<6 {
+      let start = hue * 448
+      let slice = colors[start..<(start + 448)]
+      let mass = slice.reduce(0) { $0 + Int($1) }
+      guard mass >= 96, mass > best, mass < 3900,
+            let left = slice.firstIndex(where: { $0 >= 3 }),
+            let right = slice.lastIndex(where: { $0 >= 3 }),
+            right - left >= 22, abs(left + right - 2 * start - 447) < 68,
+            mass < (right - left + 1) * 14,
+            let box = CaptionWindow.fit(Data(slice), generous: false),
+            abs(box.left + box.right - 1) < 0.10 else { continue }
+      tint = hue
+      best = mass
+      columns = Array(slice)
+    }
     return Profile(columns: Data(columns), layered: CaptionWindow.layered(bright, visible),
                    sharpness: sharpness,
                    colorClutter: colored >= 240 && highlights >= 100 && highlights < 1800,
-                   brightText: highlights >= 160 && highlights < 1350 && fraction >= 0.22)
+                   brightText: highlights >= 160 && highlights < 1350 && fraction >= 0.22, tint: tint)
   }
 
   private static func hasChinese(_ rows: [[String: Any]]) -> Bool {
@@ -946,7 +983,7 @@ private enum CaptionVision {
   }
 
   private static func recognize(_ frame: CVPixelBuffer, bottom: Double, top: Double,
-                                pass: Pass, verify: Bool = false, window: CaptionWindow? = nil,
+                                pass: Pass, tint: Int? = nil, verify: Bool = false, window: CaptionWindow? = nil,
                                 isolate: Bool = false, suppressIcons: Bool = false, fallbackWidth: Double = 0,
                                 referenceScale: Double? = nil, sharpness: Double? = nil) -> [[String: Any]] {
     let centered = window != nil || fallbackWidth > 0
@@ -963,7 +1000,19 @@ private enum CaptionVision {
     let strip = CGRect(x: bounds.minX + inset, y: bounds.minY + low,
                        width: end - inset, height: high - low)
     var band = source.cropped(to: strip)
-    if pass == .white {
+    if let hue = tint {
+      // Project chroma onto the chosen axis. Neutral paper, black labels
+      // and white subtitles all map to white regardless of brightness.
+      let sign: CGFloat = hue < 3 ? 1 : -1
+      func coefficient(_ channel: Int) -> CGFloat {
+        sign * (channel == hue % 3 ? -2.4 : 1.2)
+      }
+      let axis = CIVector(x: coefficient(0), y: coefficient(1), z: coefficient(2), w: 0)
+      band = band.applyingFilter("CIColorMatrix", parameters: [
+        "inputRVector": axis, "inputGVector": axis, "inputBVector": axis,
+        "inputBiasVector": CIVector(x: 1.16, y: 1.16, z: 1.16, w: 0)
+      ]).applyingFilter("CIColorClamp")
+    } else if pass == .white {
       // Preserve white strokes while suppressing colored taskbar icons.
       // In linear RGB, map approximately sRGB 140...240 to black...white.
       let density = window?.density ?? 0.25

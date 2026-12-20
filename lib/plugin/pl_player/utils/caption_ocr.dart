@@ -175,6 +175,7 @@ final class CaptionOcr {
               alternateChoices:
                   (line['alternateChoices'] as List?)?.whereType<String>() ??
                   const [],
+              colorSeparated: line['tint'] != null,
               isolated: line['isolated'] == true,
               alternateIsolated: line['alternateIsolated'] == true,
             );
@@ -187,12 +188,24 @@ final class CaptionOcr {
               confidence = otherScore.toDouble();
             }
           }
+          if (line['tint'] != null &&
+              text == value &&
+              line['centered'] == true &&
+              CaptionInk.compact(
+                value,
+                confidence,
+                line['alternate'] as String?,
+                (line['alternateConfidence'] as num?) ?? 0,
+              )) {
+            agreed.add((y.toDouble(), CaptionProof.clean(value)));
+          }
           final chosen = text;
           text = CaptionProof.clean(text);
           if (rows.length < 6 && weak < 6) {
             log.add(frame, 'ocr', {
               'y': y.isFinite ? y.toDouble() : null,
               'raw': CaptionLog.clip(value),
+              if (line['tint'] != null) 'tint': line['tint'],
               'score': line['confidence']?.toString(),
               if (line['alternate'] case String alt) ...{
                 'alt': CaptionLog.clip(alt),
