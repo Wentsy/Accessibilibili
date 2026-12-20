@@ -257,6 +257,50 @@ void main() {
     expect(say('Liz：往前看', 2400), 'Liz：往前看');
   });
 
+  test('discard one weak stale frame only after the spoken source returns', () {
+    final e = CaptionEcho();
+    const good = '他們每次要用二十個軸承才能把整座機器重新裝好';
+    const bad = '他們每次要用工十個軸承才能把整座機器重新裝好';
+    e.filter(good, 500, continuation: false);
+    e.observeFrame(good, .9, 550);
+    e.observeFrame(bad, .5, 2780);
+    expect(e.staleFrame(bad, 2780), false);
+    e.observeFrame(good, .5, 3100);
+    expect(e.staleFrame(bad, 3250), true);
+    expect(e.staleFrame('下一個展間介紹了彩色玻璃的製程', 3250), false);
+    // A corroborating second scan, a strong reading, or a new speaker wins.
+    e.observeFrame(bad, .5, 3300);
+    e.observeFrame(bad, .5, 3420);
+    e.observeFrame(good, .5, 3500);
+    expect(e.staleFrame(bad, 3500), false);
+    e.observeFrame(bad, .95, 3600);
+    e.observeFrame(good, .95, 3720);
+    expect(e.staleFrame(bad, 3720), false);
+    e.observeFrame(bad, .5, 3800);
+    e.observeFrame(good, .5, 3920);
+    e.newTurn(3920);
+    expect(e.staleFrame(bad, 3920), false);
+  });
+
+  test('decimal damage and margin stamps do not hide valid quantities', () {
+    const good = '染色流程使用 2.15 公升清水和十種材料製作新顏料';
+    for (final entry in <(String, bool)>[
+      ('染色流程使用 2.1。 公升清水和十種材料製作新顏料', true),
+      ('染色流程使用 2.1 公升清水和十種材料製作新顏料', false),
+      ('染色流程使用 2.16 公升清水和十種材料製作新顏料', false),
+      ('K4染色流程使用 2.15 公升清水和十種材料製作新顏料', true),
+      ('並非染色流程使用 2.15 公升清水和十種材料製作新顏料', false),
+    ]) {
+      final e = CaptionEcho();
+      e.filter(good, 1000, continuation: false);
+      e.observeFrame(entry.$1, .5, 1800);
+      e.observeFrame(good, .8, 2100);
+      expect(e.staleFrame(entry.$1, 2250), entry.$2);
+      e.observeFrame(null, 0, 2300);
+      expect(e.staleFrame(entry.$1, 2400), false);
+    }
+  });
+
   test('a flash still flushes once on the next blank', () {
     final d = CaptionDecision();
     expect(d.observe('只出现一次', .85), null);

@@ -264,6 +264,14 @@ final class CaptionOcr {
           }
         }
       }
+      final source = selected.length == 1 && !_english.newChineseTurn
+          ? selected.single
+          : null;
+      _echo.observeFrame(
+        source?.text,
+        source == null ? 0 : (scores[source.y] ?? 0),
+        sample,
+      );
       _ink.stabilize(selected, profile, left: left, right: right);
       if (_block.pending && !_block.accepts(selected)) {
         _deadline?.cancel();
@@ -397,6 +405,11 @@ final class CaptionOcr {
 
   void _deliver(List<String> lines) {
     final at = _position;
+    if (lines.length == 1 &&
+        _echo.staleFrame(lines.single, _clock.elapsedMilliseconds)) {
+      log.add(at, 'reboundSkip', {'text': CaptionLog.clip(lines.single)});
+      return;
+    }
     final raw = _history.update(lines, confirmed: lines.length == 1);
     if (raw == null) {
       log.add(at, 'historySkip', {

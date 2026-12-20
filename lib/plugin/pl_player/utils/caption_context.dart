@@ -300,9 +300,72 @@ final class CaptionEcho {
     return false;
   }
 
+  // A pending weak candidate can be flushed on the *next* frame, after
+  // that frame has already returned to the spoken caption. Use the two
+  // observed frames, not a longer global cooldown or a word blacklist.
+  ({String key, int at, bool weak, bool once})? _frame, _beforeFrame;
+
+  void observeFrame(String? line, double score, int now) {
+    final old = _frame;
+    _beforeFrame = old;
+    if (line == null || line.length > 160 ||
+        CaptionDecision.dialogue(line) != line) {
+      _frame = _beforeFrame = null;
+      return;
+    }
+    final key = _strokeKey(line);
+    _frame = (key: key, at: now, weak: score > 0 && score <= .55,
+      once: old == null || old.key != key);
+  }
+
+  bool staleFrame(String line, int now) {
+    final last = _spoken;
+    final live = _frame;
+    final past = _beforeFrame;
+    if (last == null || live == null || past == null ||
+        !past.weak || !past.once || last.speaker.isNotEmpty ||
+        now - last.time > 4000 || now - live.at > 850 ||
+        live.at - past.at > 1000 || line.length > 160 ||
+        CaptionDecision.dialogue(line) != line) return false;
+    final a = _strokeKey(last.original), b = _strokeKey(line);
+    if (a.length < 14 || a.length > 100 || live.key != a ||
+        past.key != b || b == a) return false;
+    // One or two mixed ASCII glyphs picked up from a neighbouring label.
+    if (b.endsWith(a) && b.length - a.length <= 3) {
+      final prefix = b.substring(0, b.length - a.length);
+      if (RegExp('[a-z]').hasMatch(prefix) && RegExp('[0-9]').hasMatch(prefix)
+          && RegExp(r'^[a-z0-9]+$').hasMatch(prefix)) return true;
+    }
+    var l = 0, r = 0;
+    while (l < a.length && l < b.length && a[l] == b[l]) { l++; }
+    while (r < a.length-l && r < b.length-l &&
+        a[a.length-1-r] == b[b.length-1-r]) { r++; }
+    if (l < 3 || r < 3) return false;
+    final lost = a.substring(l, a.length-r), gained = b.substring(l, b.length-r);
+    if (lost.length > 1 || gained.length > 1 ||
+        _unsafe.hasMatch(lost) || _unsafe.hasMatch(gained)) return false;
+    if (lost.isEmpty || gained.isEmpty) {
+      // A missing decimal digit plus an OCR-only stop in the middle of
+      // the previous quantity. A well-formed new numeric cue still passes.
+      if (gained.isNotEmpty || !RegExp('[0-9]').hasMatch(lost)) return false;
+      final compact = line.replaceAll(RegExp(r'\s+'), '');
+      return RegExp(r'[0-9]+[.．][0-9]+。').allMatches(compact).any(
+        (m) => _strokeKey(compact.substring(0, m.end)).length == l,
+      );
+    }
+    // Never conflate two valid quantities. Vision may replace one Han
+    // numeral with a non-numeral inside a compound number.
+    if (_quantity.hasMatch(lost) || _quantity.hasMatch(gained)) {
+      return _quantity.hasMatch(lost) && !_quantity.hasMatch(gained) &&
+          (_quantity.hasMatch(a[l-1]) || _quantity.hasMatch(a[l+1]));
+    }
+    return CaptionProof.visualRevision(a, b);
+  }
+
   int _turnStart = -1;
   void reset() {
     _turnStart = -1;
+    _frame = _beforeFrame = null;
     _held = null;
     _spoken = null;
     _split = null;
@@ -315,6 +378,7 @@ final class CaptionEcho {
     // A new utterance can be accepted in this very same millisecond.
     // Invalidate old anchors by event order, not a timestamp comparison.
     _turnStart = now;
+    _frame = _beforeFrame = null;
     _held = null;
     _spoken = null;
     _split = null;
