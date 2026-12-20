@@ -4,6 +4,52 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('correct OCR by word and object while preserving real verbs', () {
+    for (final (raw, expected) in [
+      ('桌上摆看 42 本书', '桌上摆着 42 本书'),
+      ('角落裡藏看幾把鑰匙', '角落裡藏著幾把鑰匙'),
+      ('紙上標看價格', '紙上標著價格'),
+      ('宝箱里藏看小礼物', '宝箱里藏着小礼物'),
+      ('使用魇法打开宝箱', '使用魔法打开宝箱'),
+      ('揮動魘杖', '揮動魔杖'),
+      ('换了三套面帘', '换了三套窗帘'),
+      ('拉開商簾', '拉開窗簾'),
+      ('她吃昀食物', '她吃的食物'),
+      ('墙上点亮眗灯', '墙上点亮的灯'),
+      ('外面钓每件展品', '外面的每件展品'),
+      ('无法形谷', '无法形容'),
+    ]) {
+      expect(CaptionProof.clean(raw), expected);
+      expect(CaptionProof.clean(expected), expected);
+    }
+    for (final s in [
+      '夢魘法師',
+      '梦魇杖',
+      '照看小孩',
+      '看著我',
+      '去西藏看雪',
+      '收藏看过的视频',
+      '目标看起来很好',
+      '衣摆看起来很长',
+      '門口釣魚',
+      '看看再說',
+      '下摆看上去不错',
+      'U形谷',
+    ]) {
+      expect(CaptionProof.clean(s), s);
+    }
+    expect(CaptionProof.choose('漏看章节', .5, '漏看的章节', .5, '漏看章节'), '漏看的章节');
+    expect(CaptionProof.choose('不去看电影', .5, '去看电影', .5, '不去看电影'), '不去看电影');
+  });
+  test('alternate glyphs do not requeue a corrected caption', () {
+    final echo = CaptionEcho();
+    String? read(String line, int time) =>
+        echo.filter(CaptionProof.clean(line), time, continuation: false);
+    expect(read('货架上摆看23个魇杖模型', 0), '货架上摆着23个魔杖模型');
+    expect(read('货架上摆着23个魔杖模型', 550), null);
+    expect(read('货架上摆着24个魔杖模型', 900), '货架上摆着24个魔杖模型');
+  });
+
   test('stairs work across noun phrases without requiring a motion verb', () {
     for (final (input, expected) in [
       ('楼样口见', '楼梯口见'),

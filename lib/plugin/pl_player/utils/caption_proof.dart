@@ -366,6 +366,12 @@ abstract final class CaptionProof {
     num otherScore,
     String fallback,
   ) {
+    // Vision often returns two equal 0.5 scores. Only use an observed
+    // particle repair here, never relax the floor for general guesses.
+    if (score == .5 && otherScore == .5) {
+      if (_hasParticle(first, other)) return first;
+      if (_hasParticle(other, first)) return other;
+    }
     if (score < .55 || otherScore < .55 || (score - otherScore).abs() > .14)
       return fallback;
     final diff = preference(first, other);
@@ -466,9 +472,22 @@ abstract final class CaptionProof {
   // 樓樣板間 and 大樓樣式, regardless of the preceding verb.
   static final _stairs = RegExp(r'([楼樓])[样樣様](?![式板品貌本圖图子房張张例稿機机態态])');
   static final _particleGlyph = RegExp(
-    r'(操[纵縱]|出[来來]|[现現][场場]|[会會][动動]|看[过過]|用)[旳昀](?=就是|可是|[机機模設设道物工剧劇人画畫裝装]|[，。！？,!?]|$)',
+    r'(操[纵縱]|出[来來]|[现現][场場]|[会會][动動]|看[过過]|用|吃|[点點]亮)[旳昀眗](?=零食|食物|[灯燈]|就是|可是|[机機模設设道物工剧劇人画畫裝装]|[，。！？,!?]|$)',
   );
   static final _opening = RegExp(r'([推打拉][开開])钓(?=明明|就是|却|卻|是)');
+
+  // Keep nightmare compounds and ordinary 看 verbs intact. Limit 看→着
+  // to placement/label verbs with evidence of a following object.
+  static final _magic = RegExp(r'(?<![梦夢])[魇魘](?=杖|法)');
+  static final _placement = RegExp(
+    r'((?<![衣裙下钟鐘摇搖])[摆擺]|(?<![收西宝寶库庫躲私珍雪])藏|(?<![指目商光达達投图圖路风風手鼠游遊坐競竞])[标標])看(?!一[下眼看遍次]|新[闻聞]|日[出落]|大小)(?=\s*(?:[0-9０-９]|[一二两兩三四五六七八九十百千万萬几幾多大小各每那这這许許整]|[金银銀新旧舊红紅白黑蓝藍绿綠魔价價名日字时時数數地颜顏重长長]))',
+  );
+  static final _traditionalCue = RegExp(r'[擺標裡這還處個幾兩臺牆櫃書寶舊銀紅藍綠價時數顏長萬]');
+  static final _curtain = RegExp(r'(套|副|幅|安[装裝]|更[换換]|拉[开開]|[挂掛]上)[面商]([帘簾])');
+  static final _placeParticle = RegExp(
+    r'([里裡裏外前后後上下面][头頭边邊面])[钓釣](?=每|各|所有|那些|这些|這些)',
+  );
+  static final _describe = RegExp(r'(以|法|能|好|来|來|去|怎么|怎麼|如何)形谷');
 
   static String clean(String s) {
     var line = _fixActions(s.trim().replaceFirst(_gamePrefix, ''));
@@ -484,6 +503,18 @@ abstract final class CaptionProof {
         }
       }
     }
+    line = line.replaceAll(_magic, '魔');
+    if (line.contains('看')) {
+      line = line.replaceAllMapped(_placement, (m) {
+        final traditional = m[1] == '藏'
+            ? _traditionalCue.hasMatch(line)
+            : '擺標'.contains(m[1]!);
+        return '${m[1]}${traditional ? "著" : "着"}';
+      });
+    }
+    line = line.replaceAllMapped(_curtain, (m) => '${m[1]}窗${m[2]}');
+    line = line.replaceAllMapped(_placeParticle, (m) => '${m[1]}的');
+    line = line.replaceAllMapped(_describe, (m) => '${m[1]}形容');
     line = line.replaceAllMapped(_stairs, (m) => '${m[1]}梯');
     line = line.replaceAllMapped(_particleGlyph, (m) => '${m[1]}的');
     line = line.replaceAllMapped(_opening, (m) => '${m[1]}的');
