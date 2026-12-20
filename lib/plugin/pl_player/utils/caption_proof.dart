@@ -314,8 +314,34 @@ abstract final class CaptionProof {
         rankWeights[4] * v;
   }
 
+  // Prefer an observed attributive 的 in a close vote. Never insert it
+  // from scratch or use this ranking hint to merge different turns.
+  static final _deContext = RegExp(
+    r'(?:[员員师師者车車场場]|[会會][动動]|不停|漏看|[推打拉][开開]|出[来來])$',
+  );
+  static bool _hasParticle(String full, String short) {
+    if (short.length < 4 ||
+        full.length > 120 ||
+        full.length != short.length + 1)
+      return false;
+    var i = 0;
+    while (i < short.length && full[i] == short[i]) {
+      i++;
+    }
+    if (i < 2 ||
+        i >= short.length ||
+        full[i] != '的' ||
+        short.substring(i) != full.substring(i + 1) ||
+        !_han.hasMatch(short[i]) ||
+        '确確士话話'.contains(short[i]))
+      return false;
+    return _deContext.hasMatch(short.substring(0, i));
+  }
+
   // Do not feed learned preferences into turn detection or duplicate checks.
   static int preference(String a, String b) {
+    if (_hasParticle(b, a)) return 1;
+    if (_hasParticle(a, b)) return -1;
     final prior = advantage(a, b);
     if (prior != 0 || a.length < 4 || a.length > 120 || a.length != b.length)
       return prior;
@@ -353,10 +379,6 @@ abstract final class CaptionProof {
   // observation. Keep this deliberately much narrower than the pair model.
   static const _errors = {
     '似昀，': '似的，',
-    '操纵昀': '操纵的',
-    '操縱昀': '操縱的',
-    '出来昀可是': '出来的可是',
-    '出來昀可是': '出來的可是',
     '北亰': '北京',
     '快䬸店': '快餐店',
     '快餮店': '快餐店',
@@ -440,7 +462,13 @@ abstract final class CaptionProof {
   // Remove it before voting so it cannot later become a rolling suffix.
   static final _repeatedTail = RegExp(r'\s+([\u3400-\u9fff]{4,12})[，,]$');
   static final _comma = RegExp(r'[，,]');
-  static final _stairs = RegExp(r'([上下爬走沿])([楼樓])[样樣様](?![式板品貌本圖图子])');
+  // The word can begin a line. Protect legitimate 樣 compounds, e.g.
+  // 樓樣板間 and 大樓樣式, regardless of the preceding verb.
+  static final _stairs = RegExp(r'([楼樓])[样樣様](?![式板品貌本圖图子房張张例稿機机態态])');
+  static final _particleGlyph = RegExp(
+    r'(操[纵縱]|出[来來]|[现現][场場]|[会會][动動]|看[过過]|用)[旳昀](?=就是|可是|[机機模設设道物工剧劇人画畫裝装]|[，。！？,!?]|$)',
+  );
+  static final _opening = RegExp(r'([推打拉][开開])钓(?=明明|就是|却|卻|是)');
 
   static String clean(String s) {
     var line = _fixActions(s.trim().replaceFirst(_gamePrefix, ''));
@@ -456,7 +484,9 @@ abstract final class CaptionProof {
         }
       }
     }
-    line = line.replaceAllMapped(_stairs, (m) => '${m[1]}${m[2]}梯');
+    line = line.replaceAllMapped(_stairs, (m) => '${m[1]}梯');
+    line = line.replaceAllMapped(_particleGlyph, (m) => '${m[1]}的');
+    line = line.replaceAllMapped(_opening, (m) => '${m[1]}的');
     line = line.replaceFirstMapped(_wolves, (m) => m[1]!);
     line = line.replaceFirst(_speaker, 'Thariq');
     if (line.contains('Search') || line.contains('ENG US')) {

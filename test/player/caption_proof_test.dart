@@ -4,6 +4,38 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('stairs work across noun phrases without requiring a motion verb', () {
+    for (final (input, expected) in [
+      ('楼样口见', '楼梯口见'),
+      ('這座樓樣很陡', '這座樓梯很陡'),
+      ('旋轉樓様旁邊', '旋轉樓梯旁邊'),
+      ('从楼样间出来', '从楼梯间出来'),
+      ('這棟大樓樣式不同', '這棟大樓樣式不同'),
+      ('一楼样板间', '一楼样板间'),
+      ('看看新楼样子', '看看新楼样子'),
+      ('样本和樣品', '样本和樣品'),
+      ('張昀在釣魚', '張昀在釣魚'),
+    ]) {
+      expect(CaptionProof.clean(input), expected);
+    }
+  });
+  test('repair corrupted particles but require evidence for omissions', () {
+    expect(CaptionProof.clean('看过昀画展'), '看过的画展');
+    expect(CaptionProof.clean('打開钓卻是另一扇窗'), '打開的卻是另一扇窗');
+    for (final (raw, target) in [
+      ('維修師背包', '維修師的背包'),
+      ('站在会动平台上', '站在会动的平台上'),
+      ('打开礼物很特别', '打开的礼物很特别'),
+    ]) {
+      expect(CaptionProof.clean(raw), raw);
+      expect(CaptionProof.choose(raw, .92, target, .91, raw), target);
+      expect(CaptionProof.choose(target, .91, raw, .92, raw), target);
+      expect(CaptionProof.choose(raw, .99, target, .65, raw), raw);
+    }
+    expect(CaptionProof.preference('这位演员不在', '这位演员在'), 0);
+    expect(CaptionProof.preference('我们看电影', '我们看的电影'), 0);
+  });
+
   test('use verb context and independent OCR support for 配合', () {
     for (final other in ['请配台一下', '请配各一下', '请配含一下']) {
       expect(CaptionProof.choose(other, .94, '请配合一下', .90, other), '请配合一下');
