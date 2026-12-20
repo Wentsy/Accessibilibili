@@ -22,13 +22,48 @@ final class CaptionEcho {
   int _visibleAt = -1;
   int _visibleMisses = 0;
 
-  static String? _cueKey(String? text) {
+  static String? _cueKey(String? text, {int minimum = 8}) {
     if (text == null || text.length > 160 ||
         CaptionDecision.dialogue(text) != text) return null;
     final key = _core(text);
-    return key.length >= 8 && _cueHan.allMatches(key).length >= 3
+    return key.length >= minimum && _cueHan.allMatches(key).length >= 3
         ? key
         : null;
+  }
+
+  // Derive coverage only from the delivered text. Never add OCR
+  // guesses to the set: a chain of small edits could hide a new line.
+  static Set<String> _clauses(String line, String whole) {
+    final parts = <String>{};
+    void add(String part) {
+      final key = _cueKey(part, minimum: 6);
+      if (key != null && whole.length >= key.length + 3) parts.add(key);
+    }
+    var start = 0;
+    for (final cut in _separator.allMatches(line)) {
+      add(line.substring(0, cut.start));
+      add(line.substring(cut.end));
+      if (start > 0) add(line.substring(start, cut.start));
+      start = cut.end;
+    }
+    return parts;
+  }
+
+  static bool _covers(String whole, Set<String> clauses, String? key) {
+    if (key == null) return false;
+    if (whole == key || clauses.contains(key)) return true;
+    if (key.length < 10) return false;
+    // Only fold visually supported OCR edits against the original.
+    // CaptionProof protects numbers, negations and Latin names.
+    bool variant(String part) {
+      if (part.length != key.length) return false;
+      var edits = 0;
+      for (var i = 0; i < part.length; i++) {
+        if (part[i] != key[i] && ++edits > (key.length >= 18 ? 2 : 1)) return false;
+      }
+      return edits > 0 && CaptionProof.visualRevision(part, key);
+    }
+    return variant(whole) || clauses.any(variant);
   }
 
   void _retireVisible(int now) {
@@ -44,7 +79,7 @@ final class CaptionEcho {
 
   void _viewCue(String? text, int now) {
     _previousCue = _currentCue;
-    final key = _cueKey(text);
+    final key = _cueKey(text, minimum: 6);
     _currentCue = key == null ? null : (key: key, at: now);
     final visible = _visibleCue;
     if (visible == null) return;
@@ -52,7 +87,7 @@ final class CaptionEcho {
       _retireVisible(now);
       return;
     }
-    if (visible.key == key) {
+    if (_covers(visible.key, visible.clauses, key)) {
       _visibleAt = now;
       _visibleMisses = 0;
     } else if (++_visibleMisses >= 2 || (text != null && key == null)) {
@@ -61,24 +96,16 @@ final class CaptionEcho {
   }
 
   bool visibleEcho(String text, int now) {
-    final candidate = _cueKey(text);
-    if (candidate == null) return false;
-    final current = _currentCue, preceding = _previousCue;
+    final candidate = _cueKey(text, minimum: 6);
     final visible = _visibleCue;
-    if (visible == null || now - _visibleAt > _cueCaptureGapMs) return false;
-    if (visible.key == candidate &&
-        (current == null || current.key == candidate || preceding?.key == candidate)) {
-      return true;
-    }
+    if (candidate == null || visible == null ||
+        now - _visibleAt > _cueCaptureGapMs) return false;
+    // Suppress before CaptionHistory can replace the complete sentence
+    // with a crop. A timer flush need not wait for the whole line to return.
+    if (_covers(visible.key, visible.clauses, candidate)) return true;
+    final current = _currentCue, preceding = _previousCue;
     if (current == null || current.key != visible.key ||
         now - current.at > _cueCaptureGapMs) return false;
-    // A full line can briefly read as a complete boundary fragment. Only
-    // reject that pending fragment if the very next capture restored the
-    // previously spoken whole line. Leave a genuinely new single row alone.
-    if (preceding != null &&
-        preceding.key == candidate &&
-        current.at - preceding.at <= _cueCaptureGapMs &&
-        visible.clauses.contains(candidate)) return true;
     // An old pending candidate can complete after a different cue was
     // delivered. Reject only with live evidence for that new spoken cue
     // and no adjacent observation of the older one.
@@ -154,20 +181,22 @@ final class CaptionEcho {
     }
     final current = _currentCue;
     final cueKey = _cueKey(line);
-    if (speaker.isEmpty && cueKey != null && current?.key == cueKey) {
-      if (_visibleCue != null && cueKey != _visibleCue?.key) {
-        _retireVisible(now);
+    if (_visibleCue != null && (speaker.isNotEmpty || cueKey != _visibleCue?.key)) {
+      _retireVisible(now);
+    }
+    if (speaker.isEmpty && cueKey != null && current != null) {
+      final clauses = _clauses(line, cueKey);
+      // The first partial frame can flush the full pending sentence.
+      // Seed from that full observation even when the live row is a crop.
+      final prior = _previousCue;
+      if (current.key == cueKey ||
+          (prior != null && prior.key == cueKey &&
+              current.at - prior.at <= _cueCaptureGapMs)) {
+        final covered = _covers(cueKey, clauses, current.key);
+        _visibleCue = (key: cueKey, clauses: clauses);
+        _visibleAt = covered ? current.at : prior!.at;
+        _visibleMisses = covered ? 0 : 1;
       }
-      final clauses = <String>{};
-      for (final cut in _separator.allMatches(line)) {
-        final head = _cueKey(line.substring(0, cut.start));
-        final tail = _cueKey(line.substring(cut.end));
-        if (head != null && cueKey.length >= head.length + 4) clauses.add(head);
-        if (tail != null && cueKey.length >= tail.length + 4) clauses.add(tail);
-      }
-      _visibleCue = (key: cueKey, clauses: clauses);
-      _visibleAt = current!.at;
-      _visibleMisses = 0;
     }
     _spoken = (
       key: key,
@@ -783,11 +812,11 @@ final class EnglishFallback {
   static bool _differentSentence(String before, String after) {
     Set<String> words(String s) =>
         _word.allMatches(s.toLowerCase()).map((m) => m[0]!).toSet();
-    // Spaces inside English words often disappear between scans.
-    // Preserve word order and digits when checking for this artifact.
-    final spaces = RegExp(r'\s+');
-    if (before.toLowerCase().replaceAll(spaces, '') ==
-        after.toLowerCase().replaceAll(spaces, ''))
+    // OCR can split a contraction while joining adjacent words.
+    // Keep letters, order, digits and decimal points intact.
+    final layout = RegExp(r"[\s'’]+");
+    if (before.toLowerCase().replaceAll(layout, '') ==
+        after.toLowerCase().replaceAll(layout, ''))
       return false;
     final a = words(before);
     final b = words(after);
