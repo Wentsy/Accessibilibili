@@ -51,7 +51,8 @@ final class CaptionEcho {
 
   // Keep the actual output as the anchor, never the last rejected typo.
   // A corrected pass can be split, merged, or clipped at a clause boundary.
-  ({String key, String speaker, int time, Set<String> parts})? _spoken;
+  ({String key, String original, String speaker, int time, Set<String> parts})?
+  _spoken;
 
   void _rememberOutput(String line, String key, String speaker, int now) {
     final parts = <String>{};
@@ -65,7 +66,70 @@ final class CaptionEcho {
           parts.add(value);
       }
     }
-    _spoken = (key: key, speaker: speaker, time: now, parts: parts);
+    _spoken = (
+      key: key,
+      original: line,
+      speaker: speaker,
+      time: now,
+      parts: parts,
+    );
+  }
+
+  // Compare before punctuation stripping: a horizontal stroke can alternate
+  // between 一 and a dash. Never change the spoken text or fold numeric ranges.
+  static final _stroke = RegExp(r'[-—–](?=[\u3400-\u9fff])');
+  static final _numeric = RegExp(r'[0-9０-９〇零二两兩三四五六七八九十百千万萬亿億]');
+  static String _strokeKey(String text) => text
+      .toLowerCase()
+      .replaceAll(_stroke, '一')
+      .replaceAll(_noise, '')
+      .replaceAll('旳', '的');
+
+  bool _sameSource(String line, String key, String speaker, int now) {
+    final last = _spoken;
+    if (last == null ||
+        last.time <= _turnStart ||
+        now - last.time > 1800 ||
+        last.speaker != speaker ||
+        key.length < 9 ||
+        key.length > 120 ||
+        last.key.length > 120)
+      return false;
+    final old = last.key;
+    if ((key.length - old.length).abs() == 1 &&
+        !_numeric.hasMatch(key) &&
+        !_numeric.hasMatch(old) &&
+        (_stroke.hasMatch(line) || _stroke.hasMatch(last.original))) {
+      final a = _strokeKey(last.original), b = _strokeKey(line);
+      if (a.length == b.length && (a == b || CaptionHistory.ocrVariant(a, b)))
+        return true;
+    }
+    // Re-cropping can start inside a reduplicated expression, e.g. 一遍遍.
+    if (key.length * 3 >= old.length * 2 &&
+        old.endsWith(key) &&
+        key[0] == key[1]) {
+      final lost = old.substring(0, old.length - key.length);
+      if (lost.endsWith('一') &&
+          !_meaning.hasMatch(lost.substring(0, lost.length - 1)) &&
+          !_latin.hasMatch(lost))
+        return true;
+    }
+    return false;
+  }
+
+  // A recovered particle inside an already spoken sentence is not new
+  // material. Require the complete trailing words to match.
+  static bool _restoredParticle(String old, String key) {
+    if (old.length < 10 || old.length > 120 || key.length != old.length + 1)
+      return false;
+    var i = 0;
+    while (i < old.length && old[i] == key[i]) {
+      i++;
+    }
+    return i >= 3 &&
+        i <= old.length - 4 &&
+        key[i] == '的' &&
+        old.substring(i) == key.substring(i + 1);
   }
 
   bool _revision(String key, String speaker, int now) {
@@ -121,6 +185,12 @@ final class CaptionEcho {
       // whole source, preserving actual extensions even by a single glyph.
       final last = _spoken;
       if (last != null &&
+          last.time > _turnStart &&
+          last.speaker == label &&
+          now - last.time <= 1800 &&
+          _restoredParticle(last.key, key))
+        return null;
+      if (last != null &&
           key.length >= 4 &&
           last.key.length == key.length &&
           last.speaker == label &&
@@ -173,7 +243,9 @@ final class CaptionEcho {
           .replaceAll(_noise, '');
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
       if (!continuation &&
-          (_clipped(body, speaker, now) || _revision(body, speaker, now)))
+          (_clipped(body, speaker, now) ||
+              _revision(body, speaker, now) ||
+              _sameSource(dialogue, body, speaker, now)))
         continue;
       final long = body.length >= 4;
       // A short corrected phrase can reappear after a blank or layout reset.

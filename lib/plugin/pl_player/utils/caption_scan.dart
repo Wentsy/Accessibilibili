@@ -66,43 +66,12 @@ final class CaptionScan {
   int _misses = 0;
   int _burst = 0;
   int _probeAfter = 0;
-  int _quickUntil = -1;
-  int _extra = 0;
-
-  // Cover the gap between ordinary surveys when a fresh line or a pause
-  // suggests a quick turn. Never stack this with a scheduled pixel probe.
-  int surveyDelay(
-    int now,
-    int normal,
-    int elapsed, {
-    required bool changed,
-    required bool blank,
-    required bool pending,
-  }) {
-    if (changed) _quickUntil = now + 1600;
-    if (normal < 500 || pending) return normal;
-    if (elapsed >= 230 ||
-        _extra >= 3 ||
-        now > _quickUntil ||
-        (!changed && !blank)) {
-      _extra = 0;
-      return normal;
-    }
-    _extra++;
-    return (elapsed + 95).clamp(235, 330);
-  }
 
   // A probe is optional. Keep the original full scan appointment when
   // there is little spare time, an unresolved reading or a recent probe.
-  int? probeDelay(
-    int started,
-    int elapsed,
-    int interval, {
-    bool fresh = false,
-  }) {
+  int? probeDelay(int started, int elapsed, int interval) {
     if (interval < 500 || elapsed > 285 || started < _probeAfter) return null;
     _probeAfter = started + 500;
-    if (fresh && elapsed <= 145) return (elapsed + 70).clamp(185, 215);
     return (elapsed + 65).clamp(230, 350);
   }
 
@@ -154,7 +123,6 @@ final class CaptionScan {
     int elapsed = 500,
     CaptionPass pass = CaptionPass.normal,
   }) {
-    if (changed && rows.isNotEmpty) _quickUntil = now + 1600;
     _learn(rows, now, pass, changed);
     if (rows.isEmpty && weak && _repeatWidth == null && focusWidth > 0) {
       _repeatWidth = focusWidth;

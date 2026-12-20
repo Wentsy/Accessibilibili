@@ -1073,9 +1073,7 @@ class VideoDetailController extends GetxController
   String? _ccSpeechSource;
   String? get ccSpeechSource {
     if (_ccSpeechSource != '畫面辨識 OCR') return _ccSpeechSource;
-    return plPlayerController.captionPreviewActive
-        ? '畫面辨識 OCR，提前校對中'
-        : '畫面辨識 OCR，即時校對中';
+    return '畫面辨識 OCR，即時校對中';
   }
   int _ccSpeechRequest = 0;
   bool _ccSpeechPageActive = true;

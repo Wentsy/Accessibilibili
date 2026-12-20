@@ -5,6 +5,51 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test(
+    'brief stroke, clipped repeat and internal particle are not new cues',
+    () {
+      final echo = CaptionEcho();
+      String? read(String s, int ms) => echo.filter(s, ms, continuation: false);
+      read('大家都看着一条会动旳机械尾巴', 0);
+      expect(read('大家都看着—条会动的机械尾巴', 1468), null);
+      read('一看就知道这次测试已经结束了', 3000);
+      expect(read('—看就知道这次测试已经结束了', 3267), null);
+      read('大家一遍遍检查设备时用的就是它', 6000);
+      expect(read('遍遍检查设备时用的就是它', 7435), null);
+      read('那片森林像变魔法似，又长了回来', 9000);
+      expect(
+        echo.filter(
+          '的，又长了回来',
+          10001,
+          continuation: true,
+          expanded: '那片森林像变魔法似的，又长了回来',
+        ),
+        null,
+      );
+      expect(
+        echo.filter(
+          '了',
+          10100,
+          continuation: true,
+          expanded: '那片森林像变魔法似，又长了回来了',
+        ),
+        '了',
+      );
+    },
+  );
+  test('do not suppress another speaker, turn or quantity', () {
+    final echo = CaptionEcho();
+    String? read(String s, int ms) => echo.filter(s, ms, continuation: false);
+    read('Sam：一看就知道这次测试已经结束了', 0);
+    expect(read('Alex：—看就知道这次测试已经结束了', 300), 'Alex：—看就知道这次测试已经结束了');
+    echo.reset();
+    read('一看就知道这次测试已经结束了', 0);
+    echo.newTurn(200);
+    expect(read('—看就知道这次测试已经结束了', 300), '—看就知道这次测试已经结束了');
+    read('这里一共需要一台新的机器', 2000);
+    expect(read('这里一共需要两台新的机器', 2300), '这里一共需要两台新的机器');
+  });
+
   test('reflow keeps the new flash whichever row comes first', () {
     for (final block in ['走吧。我们开始伯摄', '我们开始伯摄。走吧']) {
       final e = CaptionEcho();
@@ -47,46 +92,19 @@ void main() {
     expect(CaptionProof.preference('版本號是123', '版本號是124'), 0);
   });
 
-  test('extra survey covers a flash without shifting the regular survey', () {
+  test('stable cadence after a fresh line, a tie and a blank', () {
     final scan = CaptionScan();
-    final normal = scan.observe(
-      [(text: '上一句字幕', y: .16, height: .1)],
-      100,
-      changed: true,
-      elapsed: 100,
+    const row = (text: '準備出發', y: .16, height: .1);
+    expect(scan.observe([row], 100, changed: true, elapsed: 100), 500);
+    expect(scan.probeDelay(0, 100, 500), 230);
+    expect(scan.probeDelay(230, 100, 500), null);
+    expect(
+      scan.observe([row], 600, changed: false, elapsed: 100, pending: true),
+      255,
     );
-    expect(normal, 500);
-    final early = scan.surveyDelay(
-      100,
-      normal,
-      100,
-      changed: true,
-      blank: false,
-      pending: false,
-    );
-    int hits(List<int> offsets) {
-      var hits = 0;
-      for (var start = 10; start <= 500; start += 10) {
-        final d = CaptionDecision();
-        final output = <String?>[];
-        for (final offset in offsets) {
-          final tick = ((offset + 49) ~/ 50) * 50;
-          output.add(
-            tick >= start && tick < start + 180
-                ? d.observe('短暂出现的字幕', .85)
-                : d.blank(),
-          );
-        }
-        output.add(d.blank());
-        final count = output.whereType<String>().length;
-        expect(count <= 1, true);
-        hits += count;
-      }
-      return hits;
-    }
-
-    expect(hits([normal]), 18);
-    expect(hits([early, normal]), 36);
+    expect(scan.observe([], 855, changed: false, elapsed: 100), 255);
+    expect(scan.observe([], 1110, changed: false, elapsed: 100), 255);
+    expect(scan.observe([], 1365, changed: false, elapsed: 100), 500);
   });
 
   test(
@@ -138,88 +156,10 @@ void main() {
     expect(say('Liz：往前看', 2400), 'Liz：往前看');
   });
 
-  test('capture a flash on a quick scan and flush it at the next turn', () {
-    final scan = CaptionScan();
+  test('a flash still flushes once on the next blank', () {
     final d = CaptionDecision();
-    final interval = scan.surveyDelay(
-      100,
-      500,
-      100,
-      changed: true,
-      blank: false,
-      pending: false,
-    );
-    expect(interval, 235);
     expect(d.observe('只出现一次', .85), null);
     expect(d.blank(), '只出现一次');
     expect(d.flush(), null);
-    expect(
-      scan.surveyDelay(
-        440,
-        500,
-        100,
-        changed: false,
-        blank: true,
-        pending: false,
-      ),
-      235,
-    );
-    expect(
-      scan.surveyDelay(
-        780,
-        500,
-        100,
-        changed: false,
-        blank: true,
-        pending: false,
-      ),
-      235,
-    );
-    expect(
-      scan.surveyDelay(
-        1100,
-        500,
-        100,
-        changed: true,
-        blank: false,
-        pending: false,
-      ),
-      500,
-    );
-    expect(
-      scan.surveyDelay(
-        3100,
-        500,
-        100,
-        changed: false,
-        blank: true,
-        pending: false,
-      ),
-      500,
-    );
-    expect(
-      scan.surveyDelay(
-        4000,
-        500,
-        245,
-        changed: true,
-        blank: false,
-        pending: false,
-      ),
-      500,
-    );
-    expect(
-      scan.surveyDelay(
-        4400,
-        215,
-        100,
-        changed: true,
-        blank: false,
-        pending: true,
-      ),
-      215,
-    );
-    expect(scan.probeDelay(0, 100, 500, fresh: true), 185);
-    expect(scan.probeDelay(200, 100, 500, fresh: true), null);
   });
 }
