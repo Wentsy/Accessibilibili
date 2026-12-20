@@ -1,4 +1,5 @@
 import 'caption_decision.dart';
+import 'caption_edge.dart';
 import 'caption_overlay.dart';
 
 enum CaptionPass { normal, white, color }
@@ -265,7 +266,19 @@ final class CaptionInk {
     if (isolated && score >= .45 && _layerMatch(a, b)) return first;
     if (alternateIsolated && otherScore >= .45 && _layerMatch(b, a))
       return other;
-    if (a == b || b.length < a.length * 0.8) return first;
+    if (a == b) return first;
+    // Competing passes must agree on the entire line including numerals.
+    // Do not override a layer isolated by the native image processor.
+    if (!isolated &&
+        !alternateIsolated &&
+        score >= .70 &&
+        otherScore >= .70 &&
+        (score - otherScore).abs() <= .08 &&
+        a.length != b.length) {
+      if (CaptionEdge.prefer(first, other)) return first;
+      if (CaptionEdge.prefer(other, first)) return other;
+    }
+    if (b.length < a.length * 0.8) return first;
     if (score >= .45 &&
         otherScore >= .45 &&
         (score - otherScore).abs() <= .08 &&

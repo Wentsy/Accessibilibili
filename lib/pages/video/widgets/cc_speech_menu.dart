@@ -9,6 +9,7 @@ PopupMenuItem<dynamic> ccSpeechMenuItem({
   required int rate,
   required VoidCallback toggle,
   required VoidCallback adjust,
+  required VoidCallback exportLog,
 }) => PopupMenuItem<dynamic>(
   onTap: toggle,
   child: Builder(
@@ -21,6 +22,10 @@ PopupMenuItem<dynamic> ccSpeechMenuItem({
       return Semantics(
         customSemanticsActions: {
           const CustomSemanticsAction(label: '調整語速'): openRate,
+          const CustomSemanticsAction(label: '匯出診斷日誌'): () {
+            Navigator.of(context).pop();
+            exportLog();
+          },
         },
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
