@@ -1,3 +1,4 @@
+import 'caption_evidence.dart';
 import 'caption_pairs.dart';
 import 'caption_shapes.dart';
 
@@ -182,6 +183,32 @@ abstract final class CaptionProof {
     return false;
   }
 
+  // Check both directions: conflicting evidence leaves the Vision vote intact.
+  static bool _triple(String table, int from, int to, int neighbor) {
+    var lo = 0, hi = table.length ~/ 3;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      final start = mid * 3;
+      var cmp = table.codeUnitAt(start) - from;
+      if (cmp == 0) cmp = table.codeUnitAt(start + 1) - to;
+      if (cmp == 0) cmp = table.codeUnitAt(start + 2) - neighbor;
+      if (cmp == 0) return true;
+      if (cmp < 0) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return false;
+  }
+
+  static bool _seen(String a, String b, int i) {
+    final from = a.codeUnitAt(i), to = b.codeUnitAt(i);
+    return (i > 0 && _triple(leftEvidence, from, to, a.codeUnitAt(i - 1))) ||
+        (i + 1 < a.length &&
+            _triple(rightEvidence, from, to, a.codeUnitAt(i + 1)));
+  }
+
   // Positive means b has stronger support.
   static int advantage(String a, String b) {
     if (a.length < 2 || a.length != b.length || a.length > 120 || a == b)
@@ -195,9 +222,13 @@ abstract final class CaptionProof {
       final known = captionConfusions.any(
         (g) => g.contains(a[i]) && g.contains(b[i]),
       );
-      if (!known &&
-          (a.length < 4 || !_shapePair(a.codeUnitAt(i), b.codeUnitAt(i))))
-        return 0;
+      if (!known && a.length < 4) return 0;
+      if (!known) {
+        final favorB = _seen(a, b, i), favorA = _seen(b, a, i);
+        // Only break a close tie. Keep both readings if support conflicts.
+        if (favorA != favorB) return favorB ? 1 : -1;
+        if (favorA || !_shapePair(a.codeUnitAt(i), b.codeUnitAt(i))) return 0;
+      }
       final first = _context(a, i), second = _context(b, i);
       // If both are known words, let Vision or the next frame decide.
       if (first > 0 && second > 0) return 0;
@@ -211,6 +242,39 @@ abstract final class CaptionProof {
     }
     return 0;
   }
+
+  // Secondary reads may disagree at more than one position. Compare only
+  // against the spoken anchor and require visual evidence at every edit.
+  static bool visualRevision(String a, String b) {
+    if (a.length != b.length || a.length < 3 || a.length > 120) return false;
+    final limit = a.length >= 15
+        ? 3
+        : a.length >= 7
+        ? 2
+        : 1;
+    var edits = 0;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      if (++edits > limit ||
+          !_han.hasMatch(a[i]) ||
+          !_han.hasMatch(b[i]) ||
+          _protected.hasMatch(a[i]) ||
+          _protected.hasMatch(b[i]))
+        return false;
+      if (!_shapePair(a.codeUnitAt(i), b.codeUnitAt(i)) &&
+          !_seen(a, b, i) &&
+          !_seen(b, a, i) &&
+          !_supports(a, b, i) &&
+          !_supports(b, a, i))
+        return false;
+    }
+    return edits > 0;
+  }
+
+  static final _han = RegExp(r'[\u3400-\u9fff]');
+  static final _protected = RegExp(
+    r'[不沒没無无未非別别否零〇一二两兩三四五六七八九十百千万萬亿億你我他她它们們是否上下左右前後后去来來]',
+  );
 
   static bool variant(String a, String b) => advantage(a, b).abs() >= 2;
 

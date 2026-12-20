@@ -9,6 +9,7 @@ import 'caption_band.dart';
 import 'caption_context.dart';
 import 'caption_decision.dart';
 import 'caption_overlay.dart';
+import 'caption_notice.dart';
 import 'caption_preview.dart';
 import 'caption_proof.dart';
 import 'caption_scan.dart';
@@ -28,6 +29,7 @@ final class CaptionOcr {
   CaptionOverlay _overlay = CaptionOverlay(null);
 
   void start(String? uploader) {
+    registerCaptionLicense();
     _disabled = false;
     _usedPreview = false;
     _band = CaptionBand();
@@ -48,6 +50,7 @@ final class CaptionOcr {
   int _generation = 0;
   int _next = 0;
   int _surveyDue = 0;
+  bool _extraSurvey = false;
   Uint8List? _probe;
   final _history = CaptionHistory(ocr: true, englishFallback: true);
   final _echo = CaptionEcho();
@@ -121,6 +124,7 @@ final class CaptionOcr {
     _previous = null;
     if (!enabled) _band = CaptionBand();
     _probe = null;
+    _extraSurvey = false;
     _scan = CaptionScan();
     _next = 0;
     if (_speaking) stop();
@@ -164,11 +168,18 @@ final class CaptionOcr {
         ? _probe
         : null;
     _probe = null;
-    _next = probe == null ? now + 500 : _surveyDue;
-    unawaited(_read(textureId, _generation, probe));
+    final extra = _extraSurvey && now + 90 < _surveyDue;
+    _extraSurvey = false;
+    _next = probe == null && !extra ? now + 500 : _surveyDue;
+    unawaited(_read(textureId, _generation, probe, extra));
   }
 
-  Future<void> _read(int textureId, int generation, Uint8List? probe) async {
+  Future<void> _read(
+    int textureId,
+    int generation,
+    Uint8List? probe,
+    bool extra,
+  ) async {
     bool current() =>
         enabled &&
         generation == _generation &&
@@ -260,7 +271,11 @@ final class CaptionOcr {
             if (line['isolated'] != true && line['alternateIsolated'] != true) {
               text = CaptionProof.choose(value, score, other, otherScore, text);
             }
-            if (text == other) confidence = otherScore.toDouble();
+            // For a one-frame caption the second crop can be the only
+            // strong observation. Do not downgrade identical text.
+            if (text == other && (text != value || otherScore > confidence)) {
+              confidence = otherScore.toDouble();
+            }
           }
           text = CaptionProof.clean(text);
           if (line case {'centered': true}) {
@@ -424,7 +439,7 @@ final class CaptionOcr {
               ? interval.clamp(300, 330)
               : interval);
       _next = _surveyDue;
-      if (probe != null) {
+      if (probe != null || extra) {
         // Preserve a full survey after a speculative hit as well.
         _next = _next < originalDue ? _next : originalDue;
       } else if (!ramp &&
@@ -432,11 +447,29 @@ final class CaptionOcr {
           retry != null &&
           !pending &&
           (selected.single.y - (retry.low + retry.high) / 2).abs() < .04) {
-        final delay = _scan.probeDelay(started, now - started, interval);
+        final delay = _scan.probeDelay(
+          started,
+          now - started,
+          interval,
+          fresh: ready != null,
+        );
         if (delay != null) {
           _probe = profile;
           _next = started + delay;
         }
+      }
+      if (!extra && probe == null && !ramp && _probe == null) {
+        _next =
+            started +
+            _scan.surveyDelay(
+              now,
+              _surveyDue - started,
+              now - started,
+              changed: ready != null,
+              blank: selected.isEmpty,
+              pending: pending,
+            );
+        _extraSurvey = _next < _surveyDue;
       }
     } catch (_) {
       if (!current()) return;

@@ -49,9 +49,43 @@ final class CaptionEcho {
         _switch.hasMatch(body);
   }
 
+  // Keep the actual output as the anchor, never the last rejected typo.
+  // A corrected pass can be split, merged, or clipped at a clause boundary.
+  ({String key, String speaker, int time, Set<String> parts})? _spoken;
+
+  void _rememberOutput(String line, String key, String speaker, int now) {
+    final parts = <String>{};
+    if (key.length >= 6 && key.length <= 120) {
+      for (final part in line.split(_clause)) {
+        final value = part.toLowerCase().replaceAll(_noise, '');
+        if (value.length >= 3 &&
+            value.length < key.length &&
+            !_meaning.hasMatch(value) &&
+            !_latin.hasMatch(value))
+          parts.add(value);
+      }
+    }
+    _spoken = (key: key, speaker: speaker, time: now, parts: parts);
+  }
+
+  bool _revision(String key, String speaker, int now) {
+    final last = _spoken;
+    if (last == null ||
+        last.time <= _turnStart ||
+        now - last.time > 1800 ||
+        (speaker.isNotEmpty && speaker != last.speaker))
+      return false;
+    if (key.length == 3 && now - last.time <= 850 && last.key == key)
+      return true;
+    if (now - last.time <= 1150 && last.parts.contains(key)) return true;
+    if (key.length < 6 && now - last.time > 950) return false;
+    return CaptionProof.visualRevision(last.key, key);
+  }
+
   int _turnStart = -1;
   void reset() {
     _turnStart = -1;
+    _spoken = null;
     _split = null;
     _recent.clear();
   }
@@ -99,6 +133,7 @@ final class CaptionEcho {
         lines.every((s) => CaptionDecision.dialogue(s) == s);
     // A second recognition can split the same caption at a new line break.
     // Check the complete utterance before treating each piece as new speech.
+    if (wrapped && !continuation && _revision(joined, '', now)) return null;
     if (wrapped &&
         _recent.any(
           (e) =>
@@ -119,7 +154,9 @@ final class CaptionEcho {
           .toLowerCase()
           .replaceAll(_noise, '');
       final body = dialogue.toLowerCase().replaceAll(_noise, '');
-      if (!continuation && _clipped(body, speaker, now)) continue;
+      if (!continuation &&
+          (_clipped(body, speaker, now) || _revision(body, speaker, now)))
+        continue;
       final long = body.length >= 4;
       // A short corrected phrase can reappear after a blank or layout reset.
       // Do not extend this to ordinary replies or to a new dialogue turn.
@@ -179,6 +216,7 @@ final class CaptionEcho {
                         !_latin.hasMatch(e.body))),
           );
       if (duplicate) continue;
+      _rememberOutput(dialogue, body, speaker, now);
       _rememberSplit(dialogue, speaker, now);
       result.add(line);
       if (long || brief) _recent.add((body: body, speaker: speaker, time: now));
@@ -192,6 +230,7 @@ final class CaptionEcho {
           .substring(0, expanded.length - dialogue.length)
           .toLowerCase()
           .replaceAll(_noise, '');
+      _rememberOutput(dialogue, body, speaker, now);
       _rememberSplit(dialogue, speaker, now);
       if (body.length >= 6)
         _recent.add((body: body, speaker: speaker, time: now));
@@ -199,6 +238,7 @@ final class CaptionEcho {
     if (result.length > 1 &&
         lines.length == result.length &&
         lines.every((s) => CaptionDecision.dialogue(s) == s)) {
+      _rememberOutput(text, joined, '', now);
       _rememberSplit(text, '', now);
     }
     if (wrapped) _recent.add((body: joined, speaker: '', time: now));
