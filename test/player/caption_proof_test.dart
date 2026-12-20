@@ -4,6 +4,19 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('prefer supported glyphs without rewriting valid words', () {
+    expect(
+      CaptionProof.choose('而一早失去方向', .5, '而一旦失去方向', .5, '而一早失去方向'),
+      '而一旦失去方向',
+    );
+    expect(CaptionProof.choose('一旦失去机会', .5, '一早失去机会', .5, '一早失去机会'), '一旦失去机会');
+    expect(CaptionProof.clean('明天一早出门'), '明天一早出门');
+    expect(CaptionProof.clean('我國队的选手'), '我國队的选手');
+    expect(CaptionProof.clean('我们几于没时间了'), '我们几乎没时间了');
+    expect(CaptionProof.clean('他们飽能力'), '他们的能力');
+    expect(CaptionProof.clean('两个國队合作'), '两个团队合作');
+    expect(CaptionProof.clean('疯狂约朋友'), '疯狂约朋友');
+  });
   test('contextual glyph repairs preserve names, cotton and real 看', () {
     for (final (raw, expected) in [
       ('沿看河岸走，路上亮看灯', '沿着河岸走，路上亮着灯'),
