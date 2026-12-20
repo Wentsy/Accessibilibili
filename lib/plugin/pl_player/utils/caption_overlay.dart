@@ -67,6 +67,78 @@ final class CaptionOverlay {
     _lastHit = _frame;
   }
 
+  static final _word = RegExp(r"[A-Za-z]+(?:['’][A-Za-z]+)?");
+  static final _lower = RegExp(r'^[a-z]+$');
+  static final _protectedEdge = RegExp(r'''[0-9０-９/\\@#“”「」"《》]''');
+  static final _speaker = RegExp(
+    r'^[A-Za-z][A-Za-z .’_-]{0,24}[:：]\s*[A-Za-z-]*\s*$',
+  );
+  static final _chat = RegExp(r'^\s*\w{4,}:\s+\w+\s+\w+\s+\w+');
+  static final _fragment = RegExp(r'[a-z]{3,}$');
+  static final _clippedPrefix = RegExp(
+    r'^\s*(?:[A-Z]{4,}|[A-Za-z]{3,}-[A-Za-z]+(?:\s*[（(][a-z]*)?)\s*$',
+  );
+  static final _clippedSuffix = RegExp(r'^[，,]?[a-z]{2,5}\s*$');
+  static final _infix = RegExp(
+    r'(?<=[\u3400-\u9fff])[a-z]{2,4}(?=[\u3400-\u9fff])',
+  );
+  static final _innerSpeck = RegExp(
+    r'(?:(?<=[，：；])[a-z]{1,2}|(?<=[\u3400-\u9fff])[a-z])(?=[\u3400-\u9fff])',
+  );
+
+  // A desktop or chat line can intersect the subtitle baseline. Use the
+  // learned band or a nearby translation, without waiting for another scan.
+  String _separate(String text, CaptionRow row, List<CaptionRow> rows) {
+    if (!_word.hasMatch(text)) return text;
+    final han = _han.allMatches(text).toList();
+    if (han.length < 4) return text;
+    final base = _baseline;
+    final tracked =
+        base != null &&
+        _samples >= 2 &&
+        (base.y - row.y).abs() < base.height * .65;
+    final aligned =
+        tracked ||
+        rows.any((other) {
+          final gap = (row.y - other.y).abs();
+          return gap > row.height * .6 &&
+              gap < row.height * 2.4 &&
+              !_han.hasMatch(other.text) &&
+              _word.allMatches(other.text).length >= 2;
+        });
+
+    final left = text.substring(0, han.first.start);
+    final right = text.substring(han.last.end);
+    bool prose(String edge) {
+      if (_protectedEdge.hasMatch(edge) || _speaker.hasMatch(edge))
+        return false;
+      final words = _word.allMatches(edge).map((m) => m[0]!).toList();
+      if (words.length < 3 || words.join().length < 11) return false;
+      return words.where(_lower.hasMatch).length >= 2 || _chat.hasMatch(edge);
+    }
+
+    var prefix = prose(left);
+    var suffix = prose(right);
+    // A truncated lower-case run glued to the first glyph, confirmed
+    // by a second intrusion inside the sentence.
+    final body = text.substring(han.first.start, han.last.end);
+    final broken =
+        !_protectedEdge.hasMatch(left) &&
+        !_speaker.hasMatch(left) &&
+        _fragment.hasMatch(left) &&
+        _word.allMatches(left).length >= 2 &&
+        _infix.hasMatch(body);
+    if (!prefix && !suffix && !broken) return text;
+    final clippedLeft = suffix && _clippedPrefix.hasMatch(left);
+    if (!aligned && !clippedLeft && !(prefix && suffix)) return text;
+    prefix = prefix || broken || clippedLeft;
+    suffix = suffix || (prefix && _clippedSuffix.hasMatch(right));
+    final core = broken
+        ? body.replaceAll(_infix, '')
+        : body.replaceAll(_innerSpeck, '');
+    return (prefix ? '' : left) + core + (suffix ? '' : right);
+  }
+
   bool canReadEnglish(CaptionRow row) =>
       !_signature(row.text) && !_interface(row, row.text);
 
@@ -120,6 +192,7 @@ final class CaptionOverlay {
       }
       if (_signature(text) || !ChineseCaption.isChineseRow(text)) continue;
       if (_interface(row, text)) continue;
+      text = _separate(text, row, rows);
       final key = _key(text);
       final old = _seen[key];
       final stable = old != null && (old.y - row.y).abs() < 0.035;

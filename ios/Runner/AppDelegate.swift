@@ -1035,10 +1035,17 @@ private enum CaptionVision {
       // A quote or ellipsis can lower confidence for the whole observation.
       // Only a focused retry may offer a weak candidate for cross-frame voting.
       if candidate.confidence < 0.45 {
-        guard centered, candidate.confidence >= 0.2,
-              candidate.string.unicodeScalars.filter({ (0x3400...0x9FFF).contains($0.value) }).count >= 3
-        else {
-          continue
+        guard centered, candidate.confidence >= 0.2 else { continue }
+        let hanCount = candidate.string.unicodeScalars.filter {
+          (0x3400...0x9FFF).contains($0.value)
+        }.count
+        // A question about a name can have only two Chinese characters.
+        // Keep the centered crop and Dart's second-frame confirmation.
+        if hanCount < 3 {
+          guard hanCount == 2, abs(box.midX - 0.5) < 0.08,
+                candidate.string.range(
+                  of: #"^\s*(?:[A-Za-z][\w.-]{0,15}\s*[:：]\s*)?[A-Za-z][A-Za-z'’-]{1,19}\s*\p{Han}\s*\p{Han}[?？!！。]?\s*$"#,
+                  options: .regularExpression) != nil else { continue }
         }
       }
       // A tiny corner credit can share the English subtitle baseline.

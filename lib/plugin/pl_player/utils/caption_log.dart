@@ -29,7 +29,7 @@ final class CaptionLog {
     if (_events.isEmpty) return null;
     final header = jsonEncode({
       'schema': 'caption-log-v1',
-      'ocrRules': 4,
+      'ocrRules': 5,
       'cid': cid,
       'rate': rate,
       'events': _events.length,
