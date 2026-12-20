@@ -361,7 +361,7 @@ void main() {
     }
   });
 
-  test('long covered cue survives a lone boundary crop and complete return', () {
+  test('covered boundary crops stay silent before and after complete return', () {
     final e = CaptionEcho();
     const head = '第一段路離水庫只有1.24公里';
     const tail = '接著正式路段還有4.72公里';
@@ -372,7 +372,7 @@ void main() {
       e.observeFrame(whole, .8, t);
     }
     e.observeFrame(tail, .5, 6400);
-    expect(e.visibleEcho(tail, 6500), false);
+    expect(e.visibleEcho(tail, 6500), true);
     e.observeFrame(whole, .5, 6800);
     expect(e.visibleEcho(tail, 6850), true);
     expect(e.visibleEcho(whole, 6850), true);
@@ -382,10 +382,100 @@ void main() {
     expect(e.visibleEcho(head, 7650), true);
     e.observeFrame(tail, .5, 8000);
     e.observeFrame(tail, .5, 8400);
-    expect(e.visibleEcho(tail, 8450), false);
+    expect(e.visibleEcho(tail, 8450), true);
     e.reset();
     e.observeFrame(whole, .8, 9100);
     expect(e.visibleEcho(whole, 9200), false);
+  });
+
+  test('continuous fragments preserve history and only the extension plays', () {
+    final e = CaptionEcho();
+    final history = CaptionHistory(ocr: true, englishFallback: true);
+    String? read(String line, int t) {
+      e.observeFrame(line, .5, t);
+      if (e.visibleEcho(line, t) || e.staleFrame(line, t)) return null;
+      final raw = history.update([line], confirmed: true);
+      return raw == null ? null : e.filter(
+        raw, t, continuation: history.continuation, expanded: line,
+      );
+    }
+    const head = '請在入口領取參觀地圖';
+    const middle = '跟隨導覽員前進';
+    const tail = '離開以前務必交還語音設備';
+    const whole = '$head，$middle，$tail';
+    expect(read(whole, 0), whole);
+    for (var t = 500; t <= 10000; t += 500) {
+      expect(read(t < 6000 ? tail : t < 8000 ? head : middle, t), null);
+    }
+    expect(read(whole, 10500), null);
+    expect(read('$whole，謝謝合作', 11000), '謝謝合作');
+  });
+
+  test('a crop flushing the original vote can seed coverage', () {
+    final e = CaptionEcho();
+    const tail = '船上配備十二組救生設備';
+    const full = '旅客登船前請先報到，$tail';
+    e.observeFrame(full, .5, 0);
+    e.observeFrame(tail, .5, 350);
+    expect(e.filter(full, 360, continuation: false), full);
+    expect(e.visibleEcho(tail, 900), true);
+    expect(e.visibleEcho('船上配備十三組救生設備', 900), false);
+    expect(e.visibleEcho('船上不配備十二組救生設備', 900), false);
+    expect(e.visibleEcho('Bob：$tail', 900), false);
+    expect(e.visibleEcho('救生設備', 900), false);
+    e.newTurn(950);
+    expect(e.visibleEcho(tail, 980), false);
+  });
+
+  test('only a continuous cue retains coverage', () {
+    const tail = '決賽選手準備進入會場';
+    const whole = '比賽即將開始，$tail';
+    final e = CaptionEcho();
+    void start() {
+      e.reset();
+      e.observeFrame(whole, .8, 0);
+      e.filter(whole, 10, continuation: false);
+    }
+    start();
+    e.observeFrame(null, 0, 400);
+    e.observeFrame(null, 0, 800);
+    expect(e.visibleEcho(tail, 900), false);
+    start();
+    e.observeFrame(tail, .8, 2000);
+    expect(e.visibleEcho(tail, 2000), false);
+    start();
+    e.observeFrame('這裡是另外一組選手的休息室', .8, 500);
+    e.filter('這裡是另外一組選手的休息室', 510, continuation: false);
+    expect(e.visibleEcho(tail, 750), false);
+  });
+
+  test('a corrected reading stays silent until a seek', () {
+    final e = CaptionEcho();
+    const wrong = '這次我們準備開始伯攝新的教學影片';
+    const right = '這次我們準備開始拍攝新的教學影片';
+    e.observeFrame(wrong, .5, 100);
+    expect(e.filter(wrong, 200, continuation: false), wrong);
+    for (int t = 500; t <= 7500; t += 500) {
+      e.observeFrame(right, 1, t);
+      expect(e.visibleEcho(right, t), true);
+    }
+    e.reset();
+    e.observeFrame(right, 1, 7800);
+    expect(e.visibleEcho(right, 7850), false);
+    expect(e.filter(right, 7850, continuation: false), right);
+  });
+
+  test('translation spacing and apostrophes do not split a cue', () {
+    final f = EnglishFallback();
+    void scan(String zh, String en, int t) {
+      final cn = (text: zh, y: .48, height: .12);
+      f.select([cn, (text: en, y: .30, height: .12)], [cn], t);
+    }
+    scan('今天我參觀了他的工作室', "Ivisited the artist's studio", 0);
+    scan('今天我參觀了他工作室', 'I visited the artist s studio', 350);
+    expect(f.newChineseTurn, false);
+    scan('接著我們去看展覽', 'Then we saw the exhibition', 700);
+    expect(f.newChineseTurn, true);
   });
 
   test('retired speech is stale only while the new spoken cue is visible', () {

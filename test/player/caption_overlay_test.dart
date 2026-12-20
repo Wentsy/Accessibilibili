@@ -82,4 +82,42 @@ void main() {
     expect(f.filter([row('固定標誌', 0.12)]), <String>[]);
     expect(CaptionOverlay(null).filter([row('固定標誌', 0.12)]), ['固定標誌']);
   });
+
+  test(
+    'strip intersecting prose with a parallel line or a learned baseline',
+    () {
+      final f = CaptionOverlay(null);
+      const mixed = 'Please click the button 然後再試一次';
+      expect(f.filter([row(mixed, .15)]), [mixed]);
+      expect(f.filter([row('Please retry', .34), row(mixed, .15)]), ['然後再試一次']);
+      expect(f.filter([row('現在換我說話了drag to resize window', .16)]), ['現在換我說話了']);
+      f.resetPosition();
+      expect(f.filter([row(mixed, .15)]), [mixed]);
+      expect(f.filter([row('Fast-mode請快一點吧press here to start', .15)]), [
+        '請快一點吧',
+      ]);
+    },
+  );
+
+  test(
+    'keep names, speakers, quotes, paths and technical terms in dialogue',
+    () {
+      final f = CaptionOverlay(null);
+      for (final text in [
+        'Jo: Robin 是誰？',
+        'Ada Lovelace 是哪一位',
+        '這裡用 GPU 和 AI',
+        '新版本支援 Visual Studio Code',
+        '請輸入「open the new window」',
+        r'預設位置 C:\Program Files',
+        '這台電腦有 32 GB',
+        '請問你認識 Sam 嗎click to open settings',
+      ]) {
+        expect(f.filter([row('Another spoken line', .34), row(text, .15)]), [
+          text.split('click to open settings').first,
+        ]);
+      }
+      expect(f.filter([row('English only text', .15)]), <String>[]);
+    },
+  );
 }

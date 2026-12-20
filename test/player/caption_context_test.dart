@@ -248,4 +248,23 @@ void main() {
       false,
     );
   });
+
+  test('short visually ambiguous labels only merge immediate identical lines', () {
+    read('BQT：今天我們一起去看電影', 0);
+    expect(read('BOT：今天我們一起去看電影', 334), null);
+    expect(read('BOT：這次我們決定留在家裡', 580), 'BOT：這次我們決定留在家裡');
+    expect(read('BQT：這次我們決定留在家裡', 1700), 'BQT：這次我們決定留在家裡');
+  });
+  test('ignore icon titles among desktop rows but keep English questions', () {
+    final f = EnglishFallback();
+    final cn = row('開始測試');
+    f.select([cn], [cn], 0);
+    final ui = [row('Open', .89),row('Search', .72),row('P Account Settings')];
+    expect(f.select(ui, [], 300), []);
+    expect(f.select(ui, [], 750), []);
+    expect(f.select([ui.last], [], 1050), []);
+    final en = row('Who is Robin?');
+    expect(f.select([en], [], 1400), []);
+    expect(f.select([en], [], 1800), [en]);
+  });
 }
