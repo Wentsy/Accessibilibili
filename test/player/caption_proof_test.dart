@@ -4,6 +4,50 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_proof.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('contextual glyph repairs preserve names, cotton and real 看', () {
+    for (final (raw, expected) in [
+      ('沿看河岸走，路上亮看灯', '沿着河岸走，路上亮着灯'),
+      ('樓棉旁鋪看軟墊', '樓梯旁鋪著軟墊'),
+      ('阶棉教室的餮桌', '阶梯教室的餐桌'),
+      ('䬸厅里点看油灯', '餐厅里点着油灯'),
+      ('里面臧看一堆玩具', '里面藏着一堆玩具'),
+      ('常见朐设备，刺眼昀光', '常见的设备，刺眼的光'),
+      ('这个画面是买拍旳', '这个画面是实拍的'),
+      ('樓棉被、張昀、饕餮桌遊、照看孩子、再看一眼', '樓棉被、張昀、饕餮桌遊、照看孩子、再看一眼'),
+    ]) {
+      expect(CaptionProof.clean(raw), expected);
+      expect(CaptionProof.clean(expected), expected);
+    }
+  });
+  test('log votes need competing evidence and preserve meaning', () {
+    const a = '这里昀空气很好', b = '这里的空气很好';
+    expect(CaptionProof.choose(a, .5, b, .5, a), b);
+    expect(CaptionProof.choose(b, .5, a, .5, a), b);
+    expect(CaptionProof.choose(a, .95, b, .5, a), a);
+    expect(CaptionProof.choose('今天不想出门', .5, '今天很想出门', .5, '今天不想出门'), '今天不想出门');
+  });
+  test('same tick anchor, restored prefix, and real additions', () {
+    final e = CaptionEcho();
+    String? read(String s, int t) => e.filter(s, t, continuation: false);
+    e.newTurn(400);
+    read('花园里真的有五百株玫瑰', 400);
+    expect(read('前面有水池、花园里真有五百株玫瑰', 1100), '前面有水池');
+    expect(read('前面有水池、花园里真的有五百株玫瑰', 1200), null);
+    expect(read('前面有水池、花园里真的有六百株玫瑰', 1300), '前面有水池、花园里真的有六百株玫瑰');
+    e.reset();
+    read('大家准备出发，先检查设备，再关灯', 2000);
+    expect(read('大家准备出发，先检查设备，', 2300), null);
+    expect(
+      e.filter(
+        '再锁门',
+        2400,
+        continuation: true,
+        expanded: '大家准备出发，先检查设备，再关灯，再锁门',
+      ),
+      '再锁门',
+    );
+  });
+
   test('correct OCR by word and object while preserving real verbs', () {
     for (final (raw, expected) in [
       ('桌上摆看 42 本书', '桌上摆着 42 本书'),

@@ -40,7 +40,6 @@ final class CaptionEcho {
     final prior = _split;
     if (prior == null ||
         now - prior.time > 1450 ||
-        prior.time <= _turnStart ||
         (speaker.isNotEmpty && speaker != prior.speaker))
       return false;
     if (body == prior.head || body == prior.tail) return true;
@@ -94,7 +93,6 @@ final class CaptionEcho {
   bool _covered(String line, String speaker, int now) {
     final last = _spoken;
     if (last == null ||
-        last.time <= _turnStart ||
         last.speaker != speaker ||
         now - last.time > 4000 ||
         last.key.length < 9 ||
@@ -105,12 +103,22 @@ final class CaptionEcho {
     final a = _core(last.original), b = _core(line);
     if (b.length < 8) return false;
     if (a == b) return true;
-    // A partial crop ending at punctuation can gain a spurious particle.
-    if (now - last.time > 1600 ||
-        !a.startsWith(b) ||
-        !RegExp(r'[，,]$').hasMatch(line))
-      return false;
-    return _core(last.original.split(_clause).first) == b;
+    if (now - last.time <= 1800 &&
+        a.length >= 12 &&
+        a.length == b.length &&
+        CaptionProof.visualRevision(a, b))
+      return true;
+    // A clipped prefix can end at any comma, including the second
+    // clause. Keep differences in numbers, negation and speaker intact.
+    if (now - last.time <= 1800 &&
+        a.startsWith(b) &&
+        a.length > b.length &&
+        RegExp(r'[，,、；;]$').hasMatch(line) &&
+        _separator
+            .allMatches(last.original)
+            .any((cut) => _core(last.original.substring(0, cut.start)) == b))
+      return true;
+    return false;
   }
 
   // A later frame may recover a leading clause after we already read
@@ -119,7 +127,6 @@ final class CaptionEcho {
   String? _missingHead(String line, int now) {
     final last = _spoken;
     if (last == null ||
-        last.time <= _turnStart ||
         last.speaker.isNotEmpty ||
         now - last.time > 1800 ||
         last.key.length < 8 ||
@@ -130,7 +137,10 @@ final class CaptionEcho {
     for (final cut in _separator.allMatches(line)) {
       if (cut.start < 3 || line.length - cut.end < 8) continue;
       final tail = line.substring(cut.end).toLowerCase().replaceAll(_noise, '');
-      if (tail == last.key && RegExp(r'[一-鿿]').hasMatch(tail)) {
+      final comparable = _core(tail);
+      if ((tail == last.key ||
+              (comparable.length >= 8 && comparable == _core(last.original))) &&
+          RegExp(r'[一-鿿]').hasMatch(tail)) {
         final head = line.substring(0, cut.start).trim();
         if (head.replaceAll(_noise, '').length >= 3) return head;
       }
@@ -141,7 +151,6 @@ final class CaptionEcho {
   bool _sameSource(String line, String key, String speaker, int now) {
     final last = _spoken;
     if (last == null ||
-        last.time <= _turnStart ||
         now - last.time > 1800 ||
         last.speaker != speaker ||
         key.length < 9 ||
@@ -188,7 +197,6 @@ final class CaptionEcho {
   bool _revision(String key, String speaker, int now) {
     final last = _spoken;
     if (last == null ||
-        last.time <= _turnStart ||
         now - last.time > 1800 ||
         (speaker.isNotEmpty && speaker != last.speaker))
       return false;
@@ -216,7 +224,13 @@ final class CaptionEcho {
 
   // Still reject exact echoes across a change of translation, but do not
   // merge two similar Chinese sentences belonging to distinct turns.
-  void newTurn(int now) => _turnStart = now;
+  void newTurn(int now) {
+    // A new utterance can be accepted in this very same millisecond.
+    // Invalidate old anchors by event order, not a timestamp comparison.
+    _turnStart = now;
+    _spoken = null;
+    _split = null;
+  }
 
   String? filter(
     String text,
@@ -225,6 +239,8 @@ final class CaptionEcho {
     String? expanded,
   }) {
     _recent.removeWhere((entry) => now - entry.time > 4000);
+    // A full line may be marked as a continuation after a layout reset.
+    if (text == expanded) continuation = false;
     // After one unreadable frame history can emit the tail of a caption
     // as a continuation. Compare its full source before speaking that tail.
     if (continuation && expanded != null) {
@@ -239,7 +255,6 @@ final class CaptionEcho {
       // whole source, preserving actual extensions even by a single glyph.
       final last = _spoken;
       if (last != null &&
-          last.time > _turnStart &&
           last.speaker == label &&
           now - last.time <= 1800 &&
           _restoredParticle(last.key, key))
@@ -248,7 +263,6 @@ final class CaptionEcho {
           key.length >= 4 &&
           last.key.length == key.length &&
           last.speaker == label &&
-          last.time > _turnStart &&
           now - last.time <= (key.length < 6 ? 950 : 1800) &&
           (last.key == key || CaptionProof.visualRevision(last.key, key)))
         return null;
@@ -485,6 +499,12 @@ final class EnglishFallback {
   static bool _differentSentence(String before, String after) {
     Set<String> words(String s) =>
         _word.allMatches(s.toLowerCase()).map((m) => m[0]!).toSet();
+    // Spaces inside English words often disappear between scans.
+    // Preserve word order and digits when checking for this artifact.
+    final spaces = RegExp(r'\s+');
+    if (before.toLowerCase().replaceAll(spaces, '') ==
+        after.toLowerCase().replaceAll(spaces, ''))
+      return false;
     final a = words(before);
     final b = words(after);
     return a.difference(b).length >= 2 && b.difference(a).length >= 2;

@@ -296,22 +296,32 @@ abstract final class CaptionProof {
     return 0;
   }
 
-  static int _rank(String s, int i) {
+  // Secondary coefficients from tool/train_caption_vote.py. Only compare
+  // real alternatives after the existing lexical checks have abstained.
+  static const _vote = [59, 51, 1, 27, 0, -182, 236];
+  static int _rank(String s, int i, [List<int> weights = rankWeights]) {
     final c = s.codeUnitAt(i);
     final l = i > 0 ? _association(nearPairs, s.codeUnitAt(i - 1), c) : 0;
     final r = i + 1 < s.length
         ? _association(nearPairs, c, s.codeUnitAt(i + 1))
         : 0;
-    if (l == 0 && r == 0) return 0;
+    if (l == 0 && r == 0 && weights.length == 5) return 0;
     final u = i > 1 ? _association(farPairs, s.codeUnitAt(i - 2), c) : 0;
     final v = i + 2 < s.length
         ? _association(farPairs, c, s.codeUnitAt(i + 2))
         : 0;
-    return rankWeights[0] * l +
-        rankWeights[1] * r +
-        rankWeights[2] * (l < r ? l : r) +
-        rankWeights[3] * u +
-        rankWeights[4] * v;
+    return weights[0] * l +
+        weights[1] * r +
+        weights[2] * (l < r ? l : r) +
+        weights[3] * u +
+        weights[4] * v +
+        (weights.length == 5
+            ? 0
+            : '旳昀朐眗魇魘䬸'.contains(s[i])
+            ? weights[5]
+            : '的着著'.contains(s[i])
+            ? weights[6]
+            : 0);
   }
 
   // Prefer an observed attributive 的 in a close vote. Never insert it
@@ -338,6 +348,34 @@ abstract final class CaptionProof {
     return _deContext.hasMatch(short.substring(0, i));
   }
 
+  static int _votePreference(String a, String b) {
+    if (a.length < 5 ||
+        a.length > 120 ||
+        a.length != b.length ||
+        RegExp(r'\s').hasMatch(a) ||
+        RegExp(r'\s').hasMatch(b))
+      return 0;
+    for (var i = 0; i < a.length; i++) {
+      if (a[i] == b[i]) continue;
+      if (!_han.hasMatch(a[i]) ||
+          !_han.hasMatch(b[i]) ||
+          _protected.hasMatch(a[i]) ||
+          _protected.hasMatch(b[i]) ||
+          a.substring(i + 1) != b.substring(i + 1))
+        return 0;
+      final pair = a[i] + b[i];
+      final particle = _dePair.hasMatch(pair);
+      if (!particle && !_shapePair(a.codeUnitAt(i), b.codeUnitAt(i))) return 0;
+      if (pair.contains('看') &&
+          (pair.contains('着') || pair.contains('著')) &&
+          (i == 0 || !'摆擺藏标標铺鋪沿亮点點列贴貼画畫'.contains(a[i - 1])))
+        return 0;
+      final delta = _rank(b, i, _vote) - _rank(a, i, _vote);
+      return delta.abs() < 180 ? 0 : delta.sign;
+    }
+    return 0;
+  }
+
   // Do not feed learned preferences into turn detection or duplicate checks.
   static int preference(String a, String b) {
     if (_hasParticle(b, a)) return 1;
@@ -347,13 +385,15 @@ abstract final class CaptionProof {
       return prior;
     for (var i = 0; i < a.length; i++) {
       if (a[i] == b[i]) continue;
-      if (!_shapePair(a.codeUnitAt(i), b.codeUnitAt(i)) ||
-          _protected.hasMatch(a[i]) ||
+      if (!_shapePair(a.codeUnitAt(i), b.codeUnitAt(i)))
+        return _votePreference(a, b);
+      if (_protected.hasMatch(a[i]) ||
           _protected.hasMatch(b[i]) ||
           a.substring(i + 1) != b.substring(i + 1))
         return 0;
       final first = _rank(a, i), second = _rank(b, i);
-      if (first > 0 && second > 0 || (second - first).abs() < 500) return 0;
+      if (first > 0 && second > 0 || (second - first).abs() < 500)
+        return _votePreference(a, b);
       return second > first ? 1 : -1;
     }
     return 0;
@@ -366,11 +406,13 @@ abstract final class CaptionProof {
     num otherScore,
     String fallback,
   ) {
-    // Vision often returns two equal 0.5 scores. Only use an observed
-    // particle repair here, never relax the floor for general guesses.
+    // On tied low scores, only compare actual alternatives.
     if (score == .5 && otherScore == .5) {
       if (_hasParticle(first, other)) return first;
       if (_hasParticle(other, first)) return other;
+      final vote = _votePreference(first, other);
+      if (vote != 0 && advantage(first, other) == 0)
+        return vote > 0 ? other : first;
     }
     if (score < .55 || otherScore < .55 || (score - otherScore).abs() > .14)
       return fallback;
@@ -468,11 +510,27 @@ abstract final class CaptionProof {
   // Remove it before voting so it cannot later become a rolling suffix.
   static final _repeatedTail = RegExp(r'\s+([\u3400-\u9fff]{4,12})[，,]$');
   static final _comma = RegExp(r'[，,]');
-  // The word can begin a line. Protect legitimate 樣 compounds, e.g.
-  // 樓樣板間 and 大樓樣式, regardless of the preceding verb.
+  static final _shot = RegExp(r'(?<=镜头是|画面是|现场|实景|全部是|都是)买拍(?=[的旳昀]|$)');
+  static final _even = RegExp(r'甚全(?=更|还|還|有|会|會|连|連|是)');
+  static final _variety = RegExp(r'各柙(?=奇|物|各|不|新|用|形|颜|顏)');
+  static final _decades = RegExp(r'(?<=[几幾])才(?=年[来來前后後])');
+  static final _hidden = RegExp(r'臧看(?=[一两兩几幾][堆排个個件把本只隻])');
+  static final _stateTraditional = RegExp(r'[鋪點陳燈軟牆氣]');
+  static final _dePair = RegExp(r'^(?:的[旳昀朐眗]|[旳昀朐眗]的)$');
+  static final _step = RegExp(
+    r'([楼樓])(?:棉|祥|挮)(?=间|間|口|上|下|前|后|後|旁|靠|通|扶|台|拐|转|轉|[，。！？、,!?]|$)|([阶階])[棉样樣様](?=教室|式|座位|形|教學|教学)',
+  );
+  static final _meal = RegExp(r'(?<!饕)[餮䬸](?=桌|厅|廳)');
+  static final _state = RegExp(
+    r'(沿(?=看(?:走廊|道路|河|路|街|墙|牆|海岸|山|小径|小徑))|[铺鋪](?=看(?:软|軟|地毯|垫|墊|一[层層]|厚))|亮(?=看(?:灯|燈|光|红灯|紅燈))|[点點](?=看(?:煤[气氣]|蜡烛|蠟燭|油灯|油燈))|[陈陳]列(?=看(?:各|许|許|一[排件套]|多)))看',
+  );
+  static final _attribute = RegExp(
+    r'(分明|真正|常[见見]|刺眼|巨大|[庞龐]大|教授|[学學]生|[电電]影|[活运運][动動]|生活|[窗牆墙]外|[楼樓]高|[楼樓]梯下|[里裡]面|[他她它][们們]|[制製]片[厂廠]|[挂掛][着著]|[起出][来來]|[实實]拍|拍|各忙各|[买買]得到|穿|[里裡]头)[昀旳眗朐](?=[一-鿿]|[，。！？,!?]|$)',
+  );
+  // Protect legitimate compounds such as 樓樣板間 and 大樓樣式.
   static final _stairs = RegExp(r'([楼樓])[样樣様](?![式板品貌本圖图子房張张例稿機机態态])');
   static final _particleGlyph = RegExp(
-    r'(操[纵縱]|出[来來]|[现現][场場]|[会會][动動]|看[过過]|用|吃|[点點]亮)[旳昀眗](?=零食|食物|[灯燈]|就是|可是|[机機模設设道物工剧劇人画畫裝装]|[，。！？,!?]|$)',
+    r'(操[纵縱]|出[来來]|[现現][场場]|[会會][动動]|看[过過]|用|吃|[点點]亮)[旳昀眗朐](?=零食|食物|[灯燈]|就是|可是|[机機模設设道物工剧劇人画畫裝装]|[，。！？,!?]|$)',
   );
   static final _opening = RegExp(r'([推打拉][开開])钓(?=明明|就是|却|卻|是)');
 
@@ -503,8 +561,24 @@ abstract final class CaptionProof {
         }
       }
     }
-    line = line.replaceAll(_magic, '魔');
+    line = line
+        .replaceAll(_magic, '魔')
+        .replaceAll(_shot, '实拍')
+        .replaceAll(_even, '甚至')
+        .replaceAll(_variety, '各种')
+        .replaceAll(_decades, '十');
+
+    line = line.replaceAllMapped(_step, (m) => '${m[1] ?? m[2]}梯');
+    line = line
+        .replaceAll(_meal, '餐')
+        .replaceAllMapped(_attribute, (m) => '${m[1]}的');
     if (line.contains('看')) {
+      line = line.replaceAll(_hidden, '藏看');
+      line = line.replaceAllMapped(
+        _state,
+        (m) =>
+            '${m[1]}${_traditionalCue.hasMatch(line) || _stateTraditional.hasMatch(line) ? "著" : "着"}',
+      );
       line = line.replaceAllMapped(_placement, (m) {
         final traditional = m[1] == '藏'
             ? _traditionalCue.hasMatch(line)
