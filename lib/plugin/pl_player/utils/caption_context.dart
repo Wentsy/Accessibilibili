@@ -103,6 +103,16 @@ final class CaptionEcho {
     final a = _core(last.original), b = _core(line);
     if (b.length < 8) return false;
     if (a == b) return true;
+    // A second crop can contain only the last clause. Match complete
+    // boundaries, including decimal points, before it replaces the anchor.
+    if (now - last.time <= 3200 &&
+        b.length >= 9 &&
+        a.length >= b.length + 4 &&
+        a.endsWith(b) &&
+        _separator
+            .allMatches(last.original)
+            .any((cut) => _core(last.original.substring(cut.end)) == b))
+      return true;
     if (now - last.time <= 1800 &&
         a.length >= 12 &&
         a.length == b.length &&
@@ -123,7 +133,7 @@ final class CaptionEcho {
 
   // A later frame may recover a leading clause after we already read
   // the end of the line. Speak only the missing prefix, remember both.
-  static final _separator = RegExp(r'[、，,；;]');
+  static final _separator = RegExp(r'[、，；;]|(?<![0-9]),|,(?![0-9])');
   String? _missingHead(String line, int now) {
     final last = _spoken;
     if (last == null ||
@@ -214,9 +224,86 @@ final class CaptionEcho {
     return CaptionProof.visualRevision(last.key, key);
   }
 
+  // A one-frame glitch around a quantity must not flush the previous
+  // candidate as a fresh utterance. Require a stable parallel number
+  // supporting the spoken value. Never rewrite or infer the new value.
+  static final _digits = RegExp(r'[0-9]+(?:[.,][0-9]+)*');
+  static final _quantity = RegExp(r'[零〇一二两兩三四五六七八九十百千萬万億亿0-9]+');
+  static final _unsafe = RegExp(r'[不没沒无無未非别別否]');
+  String? _held;
+  int _heldTime = -1;
+
+  // Compare whole integers only. Decimal values and compound units are
+  // deliberately left to the usual quantity-sensitive dialogue path.
+  static String _hanNumber(int n) {
+    const chars = '零一二三四五六七八九';
+    const units = ['', '十', '百', '千'];
+    final result = StringBuffer();
+    var zero = false;
+    final digits = n.toString();
+    for (var i = 0; i < digits.length; i++) {
+      final place = digits.length - 1 - i;
+      final digit = digits.codeUnitAt(i) - 48;
+      if (digit == 0) {
+        zero = true;
+        continue;
+      }
+      if (zero) result.write('零');
+      zero = false;
+      if (i != 0 || place != 1 || digit != 1) result.write(chars[digit]);
+      result.write(units[place]);
+    }
+    return result.toString();
+  }
+
+  bool holdQuantity(String line, int now, String? parallel, double score) {
+    final last = _spoken;
+    final previous = _held;
+    _held = null;
+    if (last == null ||
+        last.speaker.isNotEmpty ||
+        CaptionDecision.dialogue(line) != line ||
+        now - last.time > 4000 ||
+        score > .55 ||
+        parallel == null ||
+        line.length > 160 ||
+        last.original.length > 160)
+      return false;
+    final before = _core(last.original), after = _core(line);
+    if (before.length < 14 || before == after || before.length != after.length)
+      return false;
+    final numbers = _digits.allMatches(parallel);
+    if (numbers.length != 1) return false;
+    final value = numbers.single[0]!;
+    final n = int.tryParse(value);
+    if (n == null || n < 1 || n > 9999 || value != n.toString()) return false;
+    final han = _hanNumber(n);
+    for (final match in _quantity.allMatches(before)) {
+      if (match[0] != value && match[0]!.replaceAll(RegExp('[兩两]'), '二') != han)
+        continue;
+      if ((match.start > 0 && '.．点點'.contains(before[match.start - 1])) ||
+          (match.end < before.length && '.．点點'.contains(before[match.end])))
+        continue;
+      if (match.start < 4 ||
+          before.length - match.end < 4 ||
+          !after.startsWith(before.substring(0, match.start)) ||
+          !after.endsWith(before.substring(match.end)))
+        continue;
+      final changed = after.substring(match.start, match.end);
+      if (_unsafe.hasMatch(changed) || !_quantity.hasMatch(changed))
+        return false;
+      _held = after;
+      final confirmed = previous == after && now - _heldTime <= 900;
+      _heldTime = now;
+      return !confirmed;
+    }
+    return false;
+  }
+
   int _turnStart = -1;
   void reset() {
     _turnStart = -1;
+    _held = null;
     _spoken = null;
     _split = null;
     _recent.clear();
@@ -228,6 +315,7 @@ final class CaptionEcho {
     // A new utterance can be accepted in this very same millisecond.
     // Invalidate old anchors by event order, not a timestamp comparison.
     _turnStart = now;
+    _held = null;
     _spoken = null;
     _split = null;
   }
@@ -496,6 +584,9 @@ final class EnglishFallback {
       text.length <= 160;
 
   bool newChineseTurn = false;
+  String? stableParallel;
+  static final _spacing = RegExp(r'\s+');
+  int _parallelAt = -10000;
   static bool _differentSentence(String before, String after) {
     Set<String> words(String s) =>
         _word.allMatches(s.toLowerCase()).map((m) => m[0]!).toSet();
@@ -538,6 +629,7 @@ final class EnglishFallback {
     int now,
   ) {
     newChineseTurn = false;
+    stableParallel = null;
     if (chinese.isNotEmpty) {
       final primary = chinese.reduce((a, b) => a.height >= b.height ? a : b);
       final previous = _primary;
@@ -561,6 +653,15 @@ final class EnglishFallback {
               prior != null &&
               _near(prior, other) &&
               _differentSentence(prior.text, other.text);
+          if (chinese.length == 1 &&
+              prior != null &&
+              now - _parallelAt <= 950 &&
+              _near(prior, other) &&
+              prior.text.toLowerCase().replaceAll(_spacing, '') ==
+                  other.text.toLowerCase().replaceAll(_spacing, '')) {
+            stableParallel = other.text;
+          }
+          _parallelAt = now;
           _translation = other;
           break;
         }

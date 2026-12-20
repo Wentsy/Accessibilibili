@@ -295,18 +295,27 @@ final class CaptionOcr {
         // Do not lock the first OCR guess while still collecting evidence.
         final instant =
             !_decision.pending && agreed.contains((row.y, row.text));
-        ready = _decision.observe(
+        if (_echo.holdQuantity(
           row.text,
-          scores[row.y] ?? 0,
-          sameStrokes: _ink.sameStrokes,
-          rowY: row.y,
-          contested: disputed.contains(row.y),
-        );
-        if (instant &&
-            ready == null &&
-            _decision.pending &&
-            !_decision.waitingForQuestion) {
-          ready = _decision.flush();
+          sample,
+          _english.stableParallel,
+          scores[row.y] ?? 1,
+        )) {
+          log.add(frame, 'quantityHold', {'text': CaptionLog.clip(row.text)});
+        } else {
+          ready = _decision.observe(
+            row.text,
+            scores[row.y] ?? 0,
+            sameStrokes: _ink.sameStrokes,
+            rowY: row.y,
+            contested: disputed.contains(row.y),
+          );
+          if (instant &&
+              ready == null &&
+              _decision.pending &&
+              !_decision.waitingForQuestion) {
+            ready = _decision.flush();
+          }
         }
       } else {
         final prior = _decision.flush();

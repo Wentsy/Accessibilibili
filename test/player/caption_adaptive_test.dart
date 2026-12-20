@@ -5,6 +5,63 @@ import 'package:PiliPlus/plugin/pl_player/utils/caption_scan.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('decimal clause crops do not replace the full spoken anchor', () {
+    final e = CaptionEcho();
+    String? read(String s, int t) => e.filter(s, t, continuation: false);
+    const tail = '終點距離車站還有2.35公里';
+    const line = '起點距離海邊1.25公里，$tail';
+    expect(read(line, 100), line);
+    expect(read(tail, 2202), null);
+    expect(read(line, 2802), null);
+    final changed = tail.replaceFirst('2.35', '2.36');
+    expect(read(changed, 3000), changed);
+    e.reset();
+    read(line, 0);
+    e.newTurn(300);
+    expect(read(tail, 450), tail);
+    e.reset();
+    read(line, 0);
+    expect(read('距離車站還有2.35公里', 400), '距離車站還有2.35公里');
+  });
+  test('weak conflicting counts need stable parallel evidence', () {
+    final e = CaptionEcho();
+    const line = '這條路沿途總共有四十五座橋梁需要維修';
+    const en = 'There are 45 bridges in need of repair.';
+    e.filter(line, 0, continuation: false);
+    bool hold(String v, int t, [String? other = en, double score = .5]) =>
+        e.holdQuantity(line.replaceFirst('四十五', v), t, other, score);
+    expect(hold('四十六', 100, null), false);
+    expect(hold('四十六', 200, '46 bridges'), false);
+    expect(hold('四十六', 300, en, 1), false);
+    expect(hold('四十六', 400, '45 bridges and 2 tunnels'), false);
+    expect(hold('不十五', 500), false);
+    expect(hold('工十五', 2400), true);
+    expect(hold('三十五', 2700), true);
+    expect(hold('三十五', 3000), false);
+    expect(hold('三十六', 5000), false);
+    e.reset();
+    expect(hold('三十五', 5100), false);
+  });
+  test('parallel evidence expires at gaps and changes', () {
+    final f = EnglishFallback();
+    const cn = (text: '所有車廂都完成了檢查', y: .48, height: .12);
+    void scan(String en, int t) {
+      f.select([cn, (text: en, y: .30, height: .12)], [cn], t);
+    }
+
+    const s = 'All 120 vehicles passed the checks.';
+    scan(s, 0);
+    expect(f.stableParallel, null);
+    scan(s, 300);
+    expect(f.stableParallel, s);
+    scan(s.replaceFirst('120', '121'), 500);
+    expect(f.stableParallel, null);
+    scan(s, 2100);
+    expect(f.stableParallel, null);
+    f.select([cn], [cn], 2300);
+    expect(f.stableParallel, null);
+  });
+
   test('keep one anchor through clipped clauses and later OCR repairs', () {
     final echo = CaptionEcho();
     String? read(String s, int t) => echo.filter(s, t, continuation: false);
