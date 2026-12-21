@@ -69,7 +69,6 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
 import 'package:PiliPlus/services/service_locator.dart';
-import 'package:PiliPlus/services/download/photo_export.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
 import 'package:PiliPlus/utils/accounts.dart';
@@ -87,7 +86,8 @@ import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier, kDebugMode, clampDouble;
-import 'package:flutter/widgets.dart' show ValueListenableBuilder;
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/widgets.dart' show StreamBuilder, ValueListenableBuilder;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -1642,13 +1642,29 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             spacing: 8,
             children: [
               if (Platform.isIOS)
-                Obx(
-                  () => PhotoExportButton(
-                    cid: videoDetailController.seasonCid ??
-                        videoDetailController.cid.value,
-                    onPressed: () =>
-                        videoDetailController.onSaveToPhotos(context),
+                StreamBuilder<Object?>(
+                  stream: GStorage.setting.watch(
+                    key: SettingBoxKey.ccSubtitleSpeech,
                   ),
+                  builder: (context, _) {
+                    final enabled = videoDetailController.ccSpeechEnabled;
+                    return Semantics(
+                      toggled: enabled,
+                      customSemanticsActions: {
+                        const CustomSemanticsAction(label: '調整語速'):
+                            () => unawaited(_chooseCcSpeechRate()),
+                      },
+                      child: TextButton.icon(
+                        icon: Icon(
+                          enabled ? Icons.volume_up : Icons.volume_off,
+                        ),
+                        label: const Text('字幕朗讀'),
+                        onPressed: () =>
+                            unawaited(videoDetailController.toggleCcSpeech()),
+                        onLongPress: () => unawaited(_chooseCcSpeechRate()),
+                      ),
+                    );
+                  },
                 ),
               _moreBtn(colorScheme.onSurface, showLabel: true),
             ],
