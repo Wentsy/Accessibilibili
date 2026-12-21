@@ -69,7 +69,6 @@ import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
 import 'package:PiliPlus/services/service_locator.dart';
-import 'package:PiliPlus/services/download/photo_export.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
 import 'package:PiliPlus/utils/accounts.dart';
@@ -86,8 +85,9 @@ import 'package:PiliPlus/utils/storage.dart';
 import 'package:PiliPlus/utils/storage_key.dart';
 import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
-import 'package:flutter/foundation.dart' show ValueNotifier, kDebugMode, clampDouble;
-import 'package:flutter/widgets.dart' show ValueListenableBuilder;
+import 'package:flutter/foundation.dart' show ValueNotifier, VoidCallback, kDebugMode, clampDouble;
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
+import 'package:flutter/widgets.dart' show StreamBuilder, ValueListenableBuilder;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -1314,16 +1314,65 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     if (rate != null && mounted) await detail.setCcSpeechRate(rate);
   }
 
+  PopupMenuItem<dynamic> _cacheMenuItem() {
+    final detail = videoDetailController;
+    final actions = <String, VoidCallback>{
+      '保存到相簿': () => detail.onSaveToPhotos(context),
+      '查看快取': () => Get.toNamed('/download'),
+      if (!detail.isFileSource) '緩存影片': () => detail.onDownload(context),
+    };
+    final primary = actions.entries.first;
+    return PopupMenuItem<dynamic>(
+      onTap: primary.value,
+      child: Builder(
+        builder: (menuContext) {
+          void run(VoidCallback action) {
+            Navigator.of(menuContext).pop();
+            action();
+          }
+
+          return Semantics(
+            customSemanticsActions: {
+              for (final entry in actions.entries.skip(1))
+                CustomSemanticsAction(label: entry.key): () => run(entry.value),
+            },
+            child: GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: true,
+              onLongPress: () async {
+                Navigator.of(menuContext).pop();
+                final choice = await showDialog<String>(
+                  context: context,
+                  builder: (dialogContext) => SimpleDialog(
+                    title: const Text('快取與保存'),
+                    children: [
+                      for (final label in actions.keys)
+                        ListTile(
+                          title: Text(label),
+                          onTap: () => Navigator.pop(dialogContext, label),
+                        ),
+                    ],
+                  ),
+                );
+                if (mounted && choice != null) actions[choice]?.call();
+              },
+              child: SizedBox(
+                width: double.infinity,
+                child: Text(primary.key),
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   List<PopupMenuEntry> _videoMenuItems(BuildContext context) => [
       PopupMenuItem(
         onTap: _chooseCurrentVideoSpeed,
         child: Text('本片播放倍速，目前 ${videoDetailController.plPlayerController.playbackSpeed} 倍'),
       ),
-      if (Platform.isIOS)
-        PopupMenuItem(
-          onTap: () => videoDetailController.onSaveToPhotos(this.context),
-          child: const Text('保存到相簿'),
-        ),
+      if (Platform.isIOS) _cacheMenuItem(),
       if (Platform.isIOS)
         ccSpeechMenuItem(
           enabled: videoDetailController.ccSpeechEnabled,
@@ -1333,10 +1382,11 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           adjust: () => unawaited(_chooseCcSpeechRate()),
           exportLog: () => unawaited(_exportCaptionLog()),
         ),
-      PopupMenuItem(
-        onTap: () => Get.toNamed('/download'),
-        child: const Text('查看快取'),
-      ),
+      if (!Platform.isIOS)
+        PopupMenuItem(
+          onTap: () => Get.toNamed('/download'),
+          child: const Text('查看快取'),
+        ),
       PopupMenuItem(
         onTap: introController.viewLater,
         child: const Text('稍后再看'),
@@ -1346,7 +1396,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
           onTap: () => videoDetailController.showNoteList(context),
           child: const Text('查看笔记'),
         ),
-      if (!videoDetailController.isFileSource)
+      if (!Platform.isIOS && !videoDetailController.isFileSource)
         PopupMenuItem(
           onTap: () => videoDetailController.onDownload(this.context),
           child: const Text('缓存视频'),
@@ -1642,13 +1692,29 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
             spacing: 8,
             children: [
               if (Platform.isIOS)
-                Obx(
-                  () => PhotoExportButton(
-                    cid: videoDetailController.seasonCid ??
-                        videoDetailController.cid.value,
-                    onPressed: () =>
-                        videoDetailController.onSaveToPhotos(context),
+                StreamBuilder<Object?>(
+                  stream: GStorage.setting.watch(
+                    key: SettingBoxKey.ccSubtitleSpeech,
                   ),
+                  builder: (context, _) {
+                    final enabled = videoDetailController.ccSpeechEnabled;
+                    return Semantics(
+                      toggled: enabled,
+                      customSemanticsActions: {
+                        const CustomSemanticsAction(label: '調整語速'):
+                            () => unawaited(_chooseCcSpeechRate()),
+                      },
+                      child: TextButton.icon(
+                        icon: Icon(
+                          enabled ? Icons.volume_up : Icons.volume_off,
+                        ),
+                        label: const Text('字幕朗讀'),
+                        onPressed: () =>
+                            unawaited(videoDetailController.toggleCcSpeech()),
+                        onLongPress: () => unawaited(_chooseCcSpeechRate()),
+                      ),
+                    );
+                  },
                 ),
               _moreBtn(colorScheme.onSurface, showLabel: true),
             ],
