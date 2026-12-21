@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voice_over_label.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -52,7 +53,7 @@ class VideoCardH extends StatelessWidget {
       identifier: a11yReadingIdentifier,
       explicitChildNodes: false,
       excludeSemantics: true,
-      label: '${videoItem.title}，UP主 ${videoItem.owner.name}，播放 ${videoItem.stat?.view ?? ''} 次$pubdatePart',
+      attributedLabel: voiceOverLabel('${videoItem.title}，UP主 ${videoItem.owner.name}，播放 ${videoItem.stat?.view ?? ''} 次$pubdatePart'),
       hint: '點兩下開啟影片。上滑有更多操作',
       onTap: openVideo,
       onDidGainAccessibilityFocus: () => a11yEnsureVisible(

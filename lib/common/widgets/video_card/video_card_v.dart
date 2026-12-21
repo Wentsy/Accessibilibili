@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voice_over_label.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart';
 import 'package:PiliPlus/common/widgets/badge.dart';
@@ -189,7 +190,7 @@ class VideoCardV extends StatelessWidget {
       excludeSemantics: true,
       identifier: a11yReadingIdentifier,
       button: false,
-      label: a11yLabel,
+      attributedLabel: voiceOverLabel(a11yLabel),
       hint: '點兩下開啟影片。上滑有更多操作',
       onLongPressHint: null,
       onDidGainAccessibilityFocus: () => a11yEnsureVisible(

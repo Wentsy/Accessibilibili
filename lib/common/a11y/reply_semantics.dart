@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/voice_over_label.dart';
 import 'reply_reading_layout.dart';
 import 'package:PiliPlus/pages/common/a11y/reply_pagination.dart' show useIosReplyReading;
 import 'package:PiliPlus/common/a11y/text_link_rotor.dart';
@@ -134,7 +135,7 @@ class ReplyA11ySemantics extends StatelessWidget {
         sortKey: sortKey,
         explicitChildNodes: false,
         identifier: identifier,
-        label: semanticsLabel,
+        attributedLabel: voiceOverLabel(semanticsLabel),
         hint: onTapHint,
         textDirection: TextDirection.ltr,
         onTap: onTap,
