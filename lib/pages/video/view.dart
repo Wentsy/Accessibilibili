@@ -69,6 +69,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
+import 'package:PiliPlus/services/download/photo_export.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
@@ -1317,12 +1318,30 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   PopupMenuItem<dynamic> _cacheMenuItem() {
     final detail = videoDetailController;
+    final photoCid = detail.isFileSource
+        ? detail.entry.cid
+        : (detail.seasonCid ?? detail.cid.value);
+    // Keep the initial label for previously exported videos, then recheck
+    // Photos in case the user removed the asset outside the app.
+    if (PhotoExport.hasSavedRecord(photoCid)) {
+      unawaited(PhotoExport.refreshSavedState(photoCid));
+    }
     final actions = <String, VoidCallback>{
       '保存到相簿': () => detail.onSaveToPhotos(context),
       '查看快取': () => Get.toNamed('/download'),
       if (!detail.isFileSource) '緩存影片': () => detail.onDownload(context),
     };
     final primary = actions.entries.first;
+    Widget actionLabel(String label) => label == primary.key
+        ? ValueListenableBuilder<Set<int>>(
+            valueListenable: PhotoExport.savedCids,
+            builder: (context, savedCids, _) => Text(
+              savedCids.contains(photoCid) || PhotoExport.hasSavedRecord(photoCid)
+                  ? '已保存到相簿'
+                  : label,
+            ),
+          )
+        : Text(label);
     return PopupMenuItem<dynamic>(
       onTap: primary.value,
       child: Builder(
@@ -1349,7 +1368,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                     children: [
                       for (final label in actions.keys)
                         ListTile(
-                          title: Text(label),
+                          title: actionLabel(label),
                           onTap: () => Navigator.pop(dialogContext, label),
                         ),
                     ],
@@ -1359,7 +1378,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               },
               child: SizedBox(
                 width: double.infinity,
-                child: Text(primary.key),
+                child: actionLabel(primary.key),
               ),
             ),
           );
