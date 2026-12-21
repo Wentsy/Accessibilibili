@@ -27,6 +27,8 @@ void main() {
     ]);
     expect(spans('前ไทย中γειά後'), ['zh:前', 'th:ไทย', 'zh:中', 'el:γειά', 'zh:後']);
     expect(spans('中文た中文'), ['zh:中文', 'ja:た', 'zh:中文']);
+    expect(spans('作者：出来た-摸鱼怪'), ['zh:作者：', 'ja:出来た', 'zh:-摸鱼怪']);
+    expect(spans('한국어Привет中文'), ['ko:한국어', 'ru:Привет', 'zh:中文']);
     expect(spans('中文 ABC'), isEmpty);
     expect(spans('こんにちは'), isEmpty);
   });
