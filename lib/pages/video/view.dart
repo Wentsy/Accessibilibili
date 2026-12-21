@@ -59,6 +59,7 @@ import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/view.dart';
 import 'package:PiliPlus/pages/video/view_point/view.dart';
 import 'package:PiliPlus/pages/video/widgets/cc_speech_menu.dart';
+import 'package:PiliPlus/pages/video/widgets/cc_speech_quick_button.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/pages/video/widgets/intro_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
@@ -1696,25 +1697,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   stream: GStorage.setting.watch(
                     key: SettingBoxKey.ccSubtitleSpeech,
                   ),
-                  builder: (context, _) {
-                    final enabled = videoDetailController.ccSpeechEnabled;
-                    return Semantics(
-                      toggled: enabled,
-                      customSemanticsActions: {
-                        const CustomSemanticsAction(label: '調整語速'):
-                            () => unawaited(_chooseCcSpeechRate()),
-                      },
-                      child: TextButton.icon(
-                        icon: Icon(
-                          enabled ? Icons.volume_up : Icons.volume_off,
-                        ),
-                        label: const Text('字幕朗讀'),
-                        onPressed: () =>
-                            unawaited(videoDetailController.toggleCcSpeech()),
-                        onLongPress: () => unawaited(_chooseCcSpeechRate()),
-                      ),
-                    );
-                  },
+                  builder: (context, _) => CcSpeechQuickButton(
+                    speechOn: videoDetailController.ccSpeechEnabled,
+                    onToggle: () =>
+                        unawaited(videoDetailController.toggleCcSpeech()),
+                    onAdjustRate: () => unawaited(_chooseCcSpeechRate()),
+                  ),
                 ),
               _moreBtn(colorScheme.onSurface, showLabel: true),
             ],
