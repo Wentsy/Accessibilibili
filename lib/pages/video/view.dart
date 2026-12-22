@@ -59,6 +59,7 @@ import 'package:PiliPlus/pages/video/reply/controller.dart';
 import 'package:PiliPlus/pages/video/reply/view.dart';
 import 'package:PiliPlus/pages/video/view_point/view.dart';
 import 'package:PiliPlus/pages/video/widgets/cc_speech_menu.dart';
+import 'package:PiliPlus/pages/video/widgets/cc_speech_quick_button.dart';
 import 'package:PiliPlus/pages/video/widgets/header_control.dart';
 import 'package:PiliPlus/pages/video/widgets/intro_layout.dart';
 import 'package:PiliPlus/pages/video/widgets/player_focus.dart';
@@ -68,6 +69,7 @@ import 'package:PiliPlus/plugin/pl_player/models/play_repeat.dart';
 import 'package:PiliPlus/plugin/pl_player/models/play_status.dart';
 import 'package:PiliPlus/plugin/pl_player/utils/fullscreen.dart';
 import 'package:PiliPlus/plugin/pl_player/view/view.dart';
+import 'package:PiliPlus/services/download/photo_export.dart';
 import 'package:PiliPlus/services/service_locator.dart';
 import 'package:PiliPlus/services/shutdown_timer_service.dart'
     show shutdownTimerService;
@@ -1316,12 +1318,30 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
 
   PopupMenuItem<dynamic> _cacheMenuItem() {
     final detail = videoDetailController;
+    final photoCid = detail.isFileSource
+        ? detail.entry.cid
+        : (detail.seasonCid ?? detail.cid.value);
+    // Keep the initial label for previously exported videos, then recheck
+    // Photos in case the user removed the asset outside the app.
+    if (PhotoExport.hasSavedRecord(photoCid)) {
+      unawaited(PhotoExport.refreshSavedState(photoCid));
+    }
     final actions = <String, VoidCallback>{
       '保存到相簿': () => detail.onSaveToPhotos(context),
       '查看快取': () => Get.toNamed('/download'),
       if (!detail.isFileSource) '緩存影片': () => detail.onDownload(context),
     };
     final primary = actions.entries.first;
+    Widget actionLabel(String label) => label == primary.key
+        ? ValueListenableBuilder<Set<int>>(
+            valueListenable: PhotoExport.savedCids,
+            builder: (context, savedCids, _) => Text(
+              savedCids.contains(photoCid) || PhotoExport.hasSavedRecord(photoCid)
+                  ? '已保存到相簿'
+                  : label,
+            ),
+          )
+        : Text(label);
     return PopupMenuItem<dynamic>(
       onTap: primary.value,
       child: Builder(
@@ -1348,7 +1368,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                     children: [
                       for (final label in actions.keys)
                         ListTile(
-                          title: Text(label),
+                          title: actionLabel(label),
                           onTap: () => Navigator.pop(dialogContext, label),
                         ),
                     ],
@@ -1358,7 +1378,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
               },
               child: SizedBox(
                 width: double.infinity,
-                child: Text(primary.key),
+                child: actionLabel(primary.key),
               ),
             ),
           );
@@ -1696,25 +1716,12 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                   stream: GStorage.setting.watch(
                     key: SettingBoxKey.ccSubtitleSpeech,
                   ),
-                  builder: (context, _) {
-                    final enabled = videoDetailController.ccSpeechEnabled;
-                    return Semantics(
-                      toggled: enabled,
-                      customSemanticsActions: {
-                        const CustomSemanticsAction(label: '調整語速'):
-                            () => unawaited(_chooseCcSpeechRate()),
-                      },
-                      child: TextButton.icon(
-                        icon: Icon(
-                          enabled ? Icons.volume_up : Icons.volume_off,
-                        ),
-                        label: const Text('字幕朗讀'),
-                        onPressed: () =>
-                            unawaited(videoDetailController.toggleCcSpeech()),
-                        onLongPress: () => unawaited(_chooseCcSpeechRate()),
-                      ),
-                    );
-                  },
+                  builder: (context, _) => CcSpeechQuickButton(
+                    speechOn: videoDetailController.ccSpeechEnabled,
+                    onToggle: () =>
+                        unawaited(videoDetailController.toggleCcSpeech()),
+                    onAdjustRate: () => unawaited(_chooseCcSpeechRate()),
+                  ),
                 ),
               _moreBtn(colorScheme.onSurface, showLabel: true),
             ],
