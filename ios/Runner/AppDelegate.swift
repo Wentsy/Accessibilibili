@@ -1327,8 +1327,56 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
   }
 }
 
+// VoiceOver owns its own speech queue. This best-effort warm-up only asks
+// AVFoundation to render fixed samples into memory, never to play them.
+private final class MixedLanguageWarmup: @unchecked Sendable {
+  private let queue = DispatchQueue(label: "accessibilibili.voiceWarmup", qos: .utility)
+  private var synthesizer: AVSpeechSynthesizer?
+  private var scheduled = false // main thread only
+  private var requested = Set<String>() // main thread only
+
+  @MainActor func schedule() {
+    guard !scheduled, UIAccessibility.isVoiceOverRunning,
+          UIApplication.shared.applicationState == .active else { return }
+    scheduled = true
+    let samples = [
+      ("ja-JP", "\u{3042}"), ("ko-KR", "\u{AC00}"), ("ru-RU", "\u{434}\u{430}"),
+      ("th-TH", "\u{0E21}\u{0E32}"), ("el-GR", "\u{3BD}\u{3B1}\u{3B9}")
+    ]
+    let pending = samples.filter { !requested.contains($0.0) }
+    for (index, sample) in pending.enumerated() {
+      DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(900 + index * 1500)) {
+        [weak self] in
+        guard let self else { return }
+        if index == pending.count - 1 { self.scheduled = false }
+        guard UIAccessibility.isVoiceOverRunning,
+              UIApplication.shared.applicationState == .active,
+              self.requested.insert(sample.0).inserted else { return }
+        self.queue.async { self.render(sample.0, sample.1) }
+      }
+    }
+  }
+
+  // Confine this dedicated synthesizer to the serial queue. Keep it separate
+  // from video captions and never post announcements or change audio sessions.
+  private func render(_ language: String, _ sample: String) {
+    guard let voice = AVSpeechSynthesisVoice(language: language) else { return }
+    let engine = synthesizer ?? AVSpeechSynthesizer()
+    synthesizer = engine
+    let utterance = AVSpeechUtterance(string: sample)
+    utterance.voice = voice
+    engine.write(utterance, toBufferCallback: { _ in })
+  }
+}
+
 @main
 @objc class AppDelegate: FlutterAppDelegate, FlutterImplicitEngineDelegate {
+  private let languageWarmup = MixedLanguageWarmup()
+
+  @objc private func scheduleLanguageWarmup(_ notification: Notification) {
+    languageWarmup.schedule()
+  }
+
   private var accessibilityChannel: FlutterMethodChannel?
   private var videoPhotoExporter: VideoPhotoExporter?
   private var textLinkRotor: IOSTextLinkRotor?
@@ -1338,6 +1386,12 @@ private final class IOSCaptionSpeech: NSObject, AVSpeechSynthesizerDelegate {
     _ application: UIApplication,
     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
+    for name in [UIApplication.didBecomeActiveNotification,
+                 UIAccessibility.voiceOverStatusDidChangeNotification] {
+      NotificationCenter.default.addObserver(
+        self, selector: #selector(scheduleLanguageWarmup(_:)), name: name, object: nil
+      )
+    }
     application.applicationSupportsShakeToEdit = false // Disable shake to undo
     return super.application(application, didFinishLaunchingWithOptions: launchOptions)
   }
