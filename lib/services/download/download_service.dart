@@ -56,9 +56,11 @@ class DownloadService extends GetxService {
         ..refresh();
       final entry = curDownload.value!;
       if (entry.saveToPhotos && status.isDownloading) {
+        PhotoExport.updateProgress(entry.cid, status.message);
         PhotoExport.status.value = '${status.message}：${entry.showTitle}';
       }
       if (entry.saveToPhotos && !status.isDownloading && status != DownloadStatus.completed) {
+        PhotoExport.updateProgress(entry.cid, status.message, finished: true);
         PhotoExport.report('${entry.showTitle}：${status.message}，可再次按保存到相簿重試。');
       }
     }
@@ -287,6 +289,7 @@ class DownloadService extends GetxService {
           ..pageDirPath = entryDir.parent.path
           ..entryDirPath = entryDir.path
           ..status = DownloadStatus.wait;
+        if (entry.saveToPhotos) PhotoExport.updateProgress(entry.cid, '排隊中');
         waitDownloadQueue.add(entry);
         if (curDownload.value?.status.isDownloading != true) {
           startDownload(entry);
@@ -332,6 +335,9 @@ class DownloadService extends GetxService {
       if (curDownload.value case final curEntry?) {
         if (curEntry.status.isDownloading) {
           curEntry.status = DownloadStatus.pause;
+          if (curEntry.saveToPhotos) {
+            PhotoExport.updateProgress(curEntry.cid, '已暫停', finished: true);
+          }
         }
       }
 
@@ -530,7 +536,12 @@ class DownloadService extends GetxService {
               backupUrls: audio.first.backupUrl ?? const [],
               headers: mediaFileInfo.httpHeader,
               path: path.join(videoDir.path, PathUtils.audioNameType2),
-              onReceiveProgress: null,
+              onReceiveProgress: (received, total) {
+                if (generation == _generation && entry.saveToPhotos &&
+                    entry.status == DownloadStatus.audioDownloading) {
+                  PhotoExport.downloadProgress(entry.cid, received, total, audio: true);
+                }
+              },
               onDone: ([error]) {
                 if (generation == _generation) _onAudioDone(error);
               },
@@ -633,6 +644,7 @@ class DownloadService extends GetxService {
         ..status = DownloadStatus.downloading;
       curDownload.refresh();
       if (entry.saveToPhotos) {
+        PhotoExport.downloadProgress(entry.cid, progress, total);
         final percent = total > 0 ? '${(progress * 100 / total).floor()}%' : '';
         PhotoExport.status.value = '正在下載 $percent：${entry.showTitle}。完成後會保存到相簿。';
       }
@@ -709,6 +721,15 @@ class DownloadService extends GetxService {
       await PhotoExport.save(entry);
     } else {
       entry.saveToPhotos = true;
+      if (curDownload.value?.cid == entry.cid && entry.status.isDownloading) {
+        if (entry.status == DownloadStatus.downloading) {
+          PhotoExport.downloadProgress(entry.cid, entry.downloadedBytes, entry.totalBytes);
+        } else {
+          PhotoExport.updateProgress(entry.cid, entry.status.message);
+        }
+      } else {
+        PhotoExport.updateProgress(entry.cid, '排隊中');
+      }
       await _updateBiliDownloadEntryJson(entry);
       if (entry.isCompleted) return;
       PhotoExport.report('已加入保存佇列：${entry.showTitle}。下載完成後會保存到相簿，請保持 App 在前景。');
@@ -731,6 +752,7 @@ class DownloadService extends GetxService {
     bool refresh = true,
     bool downloadNext = true,
   }) async {
+    if (entry.saveToPhotos) PhotoExport.clearProgress(entry.cid);
     if (removeList) {
       downloadList.remove(entry);
     }
@@ -780,6 +802,10 @@ class DownloadService extends GetxService {
       }
     }
     if (isDelete) {
+      final current = curDownload.value;
+      if (current != null && current.saveToPhotos) {
+        PhotoExport.clearProgress(current.cid);
+      }
       _curCid = null;
       curDownload.value = null;
     } else {

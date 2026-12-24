@@ -1221,6 +1221,37 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   }
 
+  Widget _moreWithSaveProgress() {
+    final detail = videoDetailController;
+    return Obx(() {
+      final current = detail.cid.value;
+      final cid = detail.isFileSource ? detail.entry.cid : (detail.seasonCid ?? current);
+      return ValueListenableBuilder<Map<int, String>>(
+        valueListenable: PhotoExport.progress,
+        builder: (context, progress, _) {
+          final stage = progress[cid];
+          return Semantics(
+            label: '更多選項',
+            value: stage == null ? null : '保存進度，$stage',
+            liveRegion: stage == '已保存到相簿' || stage == '保存失敗',
+            customSemanticsActions: {
+              if (stage != null)
+                const CustomSemanticsAction(label: '朗讀保存進度'): () {
+                  final latest = PhotoExport.progress.value[cid];
+                  if (latest != null) {
+                    a11yActionFeedback(message: '保存進度，$latest');
+                  }
+                },
+            },
+            child: ExcludeSemantics(
+              child: Text(stage == null ? '更多選項' : '更多 · $stage'),
+            ),
+          );
+        },
+      );
+    });
+  }
+
   Widget _moreBtn(
     Color color, {
     List<Shadow>? shadows,
@@ -1235,9 +1266,9 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
       shadows: shadows,
     ),
     child: showLabel
-        ? const Padding(
-            padding: EdgeInsets.symmetric(horizontal: 12, vertical: 14),
-            child: Text('更多選項'),
+        ? Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            child: Platform.isIOS ? _moreWithSaveProgress() : const Text('更多選項'),
           )
         : null,
     itemBuilder: _videoMenuItems,
