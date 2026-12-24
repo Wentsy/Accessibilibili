@@ -13,6 +13,36 @@ abstract final class PhotoExport {
   static const channel = MethodChannel('accessibilibili/video_export');
   static const _assetIdsKey = 'photoExportAssetIdsV1';
 
+  // Keep simultaneous downloads and queued Photos writes separate by CID.
+  static final progress = ValueNotifier<Map<int, String>>({});
+  static final _expiry = <int, Object>{};
+
+  static void updateProgress(int cid, String stage, {bool finished = false}) {
+    if (progress.value[cid] == stage && !finished) return;
+    _expiry.remove(cid);
+    progress.value = {...progress.value, cid: stage};
+    if (!finished) return;
+    final token = Object();
+    _expiry[cid] = token;
+    Future<void>.delayed(const Duration(seconds: 30), () {
+      if (identical(_expiry[cid], token)) clearProgress(cid);
+    });
+  }
+
+  static void clearProgress(int cid) {
+    _expiry.remove(cid);
+    if (progress.value.containsKey(cid)) {
+      progress.value = {...progress.value}..remove(cid);
+    }
+  }
+
+  static void downloadProgress(int cid, int received, int total, {bool audio = false}) {
+    final amount = total > 0
+        ? '${(received * 100 ~/ total).clamp(0, 100)}%'
+        : '${received ~/ 1048576} MB';
+    updateProgress(cid, audio ? '音訊 $amount' : '下載 $amount');
+  }
+
   static final status = ValueNotifier<String>('');
   static final savedCids = ValueNotifier<Set<int>>(<int>{});
   static final _lock = Lock();
@@ -123,6 +153,7 @@ abstract final class PhotoExport {
 
   static Future<void> save(BiliDownloadEntryInfo entry) async {
     if (await refreshSavedState(entry.cid)) {
+      updateProgress(entry.cid, '已保存到相簿', finished: true);
       report('已保存到相簿：${entry.showTitle}');
       return;
     }
@@ -130,12 +161,14 @@ abstract final class PhotoExport {
       report('這部影片已在等待保存，請勿重複操作。');
       return;
     }
+    updateProgress(entry.cid, '等待合成');
     try {
       await _lock.synchronized(() async {
         String? output;
         try {
           if (!entry.isCompleted) throw StateError('影片尚未下載完成');
           final dir = path.join(entry.entryDirPath, entry.typeTag!);
+          updateProgress(entry.cid, '合成中');
           status.value = '正在合成影片：${entry.showTitle}。請保持 App 在前景。';
           output = await prepareMovie(
             videos: [
@@ -151,6 +184,7 @@ abstract final class PhotoExport {
                 : null,
             durationMs: entry.totalTimeMilli,
           );
+          updateProgress(entry.cid, '寫入相簿中');
           status.value = '正在保存到相簿：${entry.showTitle}';
           final localIdentifier =
               await channel.invokeMethod<String>('saveMovie', output);
@@ -158,8 +192,10 @@ abstract final class PhotoExport {
             throw StateError('照片圖庫沒有回傳影片識別碼');
           }
           await _recordAsset(entry.cid, localIdentifier);
+          updateProgress(entry.cid, '已保存到相簿', finished: true);
           report('已保存到相簿：${entry.showTitle}');
         } catch (e) {
+          updateProgress(entry.cid, '保存失敗', finished: true);
           report('保存失敗：${_message(e)}。離線快取仍保留，可從快取頁重試。');
         } finally {
           if (output != null) {
