@@ -147,6 +147,62 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     super.dispose();
   }
 
+  bool _initialFocusScheduled = false;
+
+  Future<void> _nextFrame() {
+    final binding = WidgetsBinding.instance;
+    binding.scheduleFrame();
+    return binding.endOfFrame;
+  }
+
+  Future<void> _focusFirstReply(BuildContext row) async {
+    if (!row.mounted) return;
+    final route = ModalRoute.of(row);
+    // Wait for the incoming route to expose its semantics to VoiceOver.
+    while (row.mounted &&
+        route?.isCurrent == true &&
+        route?.animation?.status == AnimationStatus.forward) {
+      await _nextFrame();
+    }
+    if (!row.mounted ||
+        route?.isCurrent != true ||
+        !SemanticsBinding.instance.semanticsEnabled ||
+        !useIosReplyReading(row)) {
+      return;
+    }
+    final target = row.findRenderObject();
+    if (target == null || !target.attached) return;
+    // A long root comment can put the first reply below the viewport.
+    await Scrollable.of(row).position.ensureVisible(
+      target,
+      alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
+    );
+    await _nextFrame();
+    if (row.mounted &&
+        target.attached &&
+        route?.isCurrent == true &&
+        SemanticsBinding.instance.semanticsEnabled) {
+      target.sendSemanticsEvent(const FocusSemanticEvent());
+    }
+  }
+
+  Widget _firstReply(BuildContext context, Widget child) {
+    if (widget.id != null || isDialogue || !useIosReplyReading(context)) {
+      return child;
+    }
+    return Builder(
+      builder: (row) {
+        if (!_initialFocusScheduled) {
+          _initialFocusScheduled = true;
+          WidgetsBinding.instance.addPostFrameCallback((_) async {
+            await _focusFirstReply(row);
+          });
+        }
+        return child;
+      },
+    );
+  }
+
   static final _replyPrefix = RegExp(
     r'^\s*(回复|回覆|回復)\s*@\s*(?=[^\s@:：][^@\r\n:：]*[:：])',
   );
@@ -444,7 +500,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
                   }
                   return KeyedSubtree(
                     key: ValueKey('reply-${item.id}'),
-                    child: child,
+                    child: index == 0 ? _firstReply(context, child) : child,
                   );
                 },
                 itemCount: response.length + 1,
