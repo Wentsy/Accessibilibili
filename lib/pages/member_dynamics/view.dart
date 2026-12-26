@@ -1,3 +1,5 @@
+import 'package:flutter/widgets.dart' show ObjectKey;
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -66,16 +68,17 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
     onA11yLoadMore: _memberDynamicController.onA11yLoadMore,
     child: VoiceOverPagedScroll(
       child: CustomScrollView(
-      physics: const AlwaysScrollableScrollPhysics(),
-      slivers: [
-        SliverPadding(
-          padding: EdgeInsets.only(bottom: padding.bottom + 100),
-          sliver: buildPage(
-            Obx(
-              () => _buildContent(_memberDynamicController.loadingState.value),
+        cacheExtent: memberCacheExtent(context),
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.only(bottom: padding.bottom + 100),
+            sliver: buildPage(
+              Obx(
+                () => _buildContent(_memberDynamicController.loadingState.value),
+              ),
             ),
           ),
-        ),
         ],
       ),
     ),
@@ -86,7 +89,7 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
       Loading() => dynSkeleton,
       Success(:final response) =>
         response != null && response.isNotEmpty
-            ? GlobalData().dynamicsWaterfallFlow
+            ? GlobalData().dynamicsWaterfallFlow && !useIosFeedReading(context)
                   ? SliverMasonryGrid(
                       crossAxisSpacing: 4,
                       gridDelegate: dynGridDelegate,
@@ -96,6 +99,13 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
                       ),
                     )
                   : SliverList.builder(
+                      findChildIndexCallback: (key) {
+                        if (key is! ObjectKey) return null;
+                        final index = response.indexWhere(
+                          (item) => identical(item, key.value),
+                        );
+                        return index < 0 ? null : index;
+                      },
                       itemBuilder: (context, index) =>
                           _itemBuilder(response, index),
                       itemCount: response.length,
@@ -109,10 +119,11 @@ class _MemberDynamicsPageState extends State<MemberDynamicsPage>
   }
 
   Widget _itemBuilder(List<DynamicItemModel> list, int index) {
-    if (index == list.length - 1) {
+    if (shouldLoadMemberPage(context, index, list.length)) {
       _memberDynamicController.onLoadMore();
     }
     return DynamicPanel(
+      key: ObjectKey(list[index]),
       item: list[index],
       onRemove: _memberDynamicController.onRemove,
       onSetTop: _memberDynamicController.onSetTop,

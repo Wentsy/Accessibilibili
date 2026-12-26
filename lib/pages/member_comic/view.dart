@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -43,6 +44,7 @@ class _MemberComicState extends State<MemberComic>
       onRefresh: _controller.onRefresh,
       onA11yRefresh: _controller.onVoiceOverRefresh,
       child: CustomScrollView(
+        cacheExtent: memberCacheExtent(context),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
@@ -64,7 +66,7 @@ class _MemberComicState extends State<MemberComic>
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (shouldLoadMemberPage(context, index, response.length)) {
                     _controller.onLoadMore();
                   }
                   return MemberComicItem(response[index]);

@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
@@ -51,6 +52,7 @@ class _MemberBangumiState extends State<MemberBangumi>
       onA11yRefresh: _controller.onVoiceOverRefresh,
       onA11yLoadMore: _controller.onA11yLoadMore,
       child: CustomScrollView(
+        cacheExtent: memberCacheExtent(context),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(
@@ -85,7 +87,7 @@ class _MemberBangumiState extends State<MemberBangumi>
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (shouldLoadMemberPage(context, index, response.length)) {
                     _controller.onLoadMore();
                   }
                   return PgcCardVMemberPgc(response[index]);

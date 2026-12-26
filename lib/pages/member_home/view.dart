@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/widgets/button/more_btn.dart';
 import 'package:PiliPlus/common/widgets/loading_widget/loading_widget.dart';
@@ -109,6 +110,7 @@ class _MemberHomeState extends State<MemberHome>
         final seasons = response.season?.item;
 
         return CustomScrollView(
+          cacheExtent: memberCacheExtent(context),
           physics: platformAlwaysClampingPhysics,
           slivers: [
             if (archives != null && archives.isNotEmpty)

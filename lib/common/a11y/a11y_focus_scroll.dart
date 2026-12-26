@@ -211,6 +211,8 @@ void _revealNeighbor(
   Rect rect, {
   bool forwardOnly = false,
   bool readingReply = false,
+  bool feedCard = false,
+  bool adjacentOnly = false,
 }) {
   if (!position.hasContentDimensions ||
       !position.hasPixels ||
@@ -227,14 +229,17 @@ void _revealNeighbor(
   final center = rect.center.dy + sign * position.pixels;
   final prior = _lastRow[position];
   final previous = prior?.center;
+  final adjacent = prior != null &&
+      (center - prior.center).abs() <= (prior.height + rect.height) / 2 + 24;
+  // Appending can restore an unrelated node at the top. Only follow a
+  // neighboring card during this window, in either reading direction.
+  if (adjacentOnly && !adjacent) return;
   _lastRow[position] = (center: center, height: rect.height);
   // Hit tests alone cannot distinguish exploration from a swipe. Preserve
   // direct landings and continuous finger motion, but let adjacent rows
   // advance even if UIKit hit-tested every item in the sequence.
   if (_exploredNode != null && _exploredNode == _focusedNode &&
       rect.bottom > 0 && rect.top < height) {
-    final adjacent = prior != null &&
-        (center - prior.center).abs() <= (prior.height + rect.height) / 2 + 24;
     if (_tracing || !adjacent) return;
   }
   final movement = previous == null
@@ -257,8 +262,13 @@ void _revealNeighbor(
     if (gap >= rect.height * 2) return;
     preview = (rect.height * 3.25).clamp(0.0, height - rect.height * 2);
   } else {
-    final tallReply = readingReply && rect.height >= height * 0.55;
-    preview = tallReply ? (height * 0.15).clamp(0.0, 48.0) : height * 0.46;
+    // Leave most of a tall card visible when revealing its neighbor.
+    if (feedCard && rect.height >= height * 0.55) {
+      preview = height * 0.20;
+    } else {
+      final tallReply = readingReply && rect.height >= height * 0.55;
+      preview = tallReply ? (height * 0.15).clamp(0.0, 48.0) : height * 0.46;
+    }
     // A preceding card may only have a narrow strip left at the top.
     final threshold = back
         ? (rect.height + height * 0.04).clamp(height * 0.18, height * 0.33)
@@ -328,6 +338,7 @@ void a11yEnsureVisible(
   BuildContext context, {
   bool immediate = true,
   bool readingReply = false,
+  bool feedCard = false,
   bool recoverAfterSuppression = false,
   bool forwardRecovery = false,
   bool nearestScrollableOnly = false,
@@ -340,7 +351,8 @@ void a11yEnsureVisible(
   // During an append, protect against restoration to an old row above us,
   // but keep following the current reply toward the next page.
   final followReply = readingReply && _edgeReading;
-  if (suppressed && !followReply) {
+  final followCard = feedCard && _edgeReading;
+  if (suppressed && !followReply && !followCard) {
     if (recoverAfterSuppression) {
       cancelDeferredReplyFocus(context);
       final delay =
@@ -356,6 +368,7 @@ void a11yEnsureVisible(
               context,
               immediate: immediate,
               readingReply: readingReply,
+              feedCard: feedCard,
               recoverAfterSuppression: true,
               forwardRecovery: true,
               nearestScrollableOnly: nearestScrollableOnly,
@@ -430,8 +443,14 @@ void a11yEnsureVisible(
         _replyWait[position] = (row: WeakReference(context), generation: generation);
         return;
       }
-      _revealNeighbor(position, rect,
-          forwardOnly: forwardOnly, readingReply: followReply);
+      _revealNeighbor(
+        position,
+        rect,
+        forwardOnly: forwardOnly,
+        readingReply: followReply,
+        feedCard: followCard,
+        adjacentOnly: followCard && suppressed,
+      );
       if (followReply && position.hasContentDimensions &&
           position.extentAfter < 0.5 &&
           rect.bottom >= position.viewportDimension * 0.82) {
