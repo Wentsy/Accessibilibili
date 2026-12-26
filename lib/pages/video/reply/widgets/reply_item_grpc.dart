@@ -78,6 +78,7 @@ class ReplyItemGrpc extends StatelessWidget {
     this.a11ySortKey,
     this.onAccessibilityFocus,
     this.standaloneReading = false,
+    this.replyOnEmptyThread = false,
     this.upMid,
     this.showDialogue,
     this.getTag,
@@ -98,6 +99,7 @@ class ReplyItemGrpc extends StatelessWidget {
   final VoidCallback? onAccessibilityFocus;
   // Video rows already have an outer ReplyA11ySemantics. Never wrap them twice.
   final bool standaloneReading;
+  final bool replyOnEmptyThread;
 
   final Int64? upMid;
   final VoidCallback? showDialogue;
@@ -144,6 +146,24 @@ class ReplyItemGrpc extends StatelessWidget {
         '${replyItem.member.name} 說：$message$picPart'
         '${replyItem.like > 0 ? '，${replyItem.like} 個讚' : ''}'
         '${replyItem.count > 0 ? '，共 ${replyItem.count} 條回覆' : ''}';
+    final hasReplies = replyItem.count > 0;
+    final canReply = replyOnEmptyThread && onReply != null;
+    void activateComment() {
+      if (hasReplies) {
+        replyReply?.call(replyItem, null);
+      } else if (canReply) {
+        onReply!(replyItem);
+      } else {
+        showMore();
+      }
+    }
+
+    final tapHint = hasReplies
+        ? '點兩下展開回覆'
+        : canReply
+        ? '點兩下回覆這條評論'
+        : '點兩下開啟更多操作';
+
     // Skip rich text, image and nested preview construction in reading mode.
     if ((standaloneReading || onAccessibilityFocus != null) &&
         useIosReplyReading(context)) {
@@ -153,10 +173,8 @@ class ReplyItemGrpc extends StatelessWidget {
         sortKey: a11ySortKey,
         onAccessibilityFocus: onAccessibilityFocus,
         onMore: showMoreMenu,
-        onTap: replyItem.count > 0
-            ? () => replyReply?.call(replyItem, null)
-            : showMore,
-        onTapHint: replyItem.count > 0 ? '點兩下展開回覆' : '點兩下開啟更多操作',
+        onTap: activateComment,
+        onTapHint: tapHint,
         child: const SizedBox.shrink(),
       );
     }
@@ -187,11 +205,8 @@ class ReplyItemGrpc extends StatelessWidget {
       sortKey: a11ySortKey,
       label: a11yLabel,
       textDirection: TextDirection.ltr,
-      // 🔴 雙擊行為：有樓中樓 → 展開回覆；沒有 → 開啟更多選單
-      onTap: (replyItem.count.toInt()) > 0
-          ? () => replyReply?.call(replyItem, null)
-          : () => showMore(),
-      onTapHint: (replyItem.count.toInt()) > 0 ? '點兩下展開回覆' : '點兩下開啟更多操作',
+      onTap: activateComment,
+      onTapHint: tapHint,
       customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
         CustomSemanticsAction(label: '更多操作'): showMore,
         CustomSemanticsAction(
