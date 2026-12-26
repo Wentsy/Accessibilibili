@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/style.dart';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
@@ -140,6 +141,7 @@ class _MemberVideoState extends State<MemberVideo>
     final theme = Theme.of(context);
     final padding = MediaQuery.viewPaddingOf(context);
     Widget child = CustomScrollView(
+      cacheExtent: memberCacheExtent(context),
       physics: ReloadScrollPhysics(controller: _controller),
       slivers: [
         SliverPadding(

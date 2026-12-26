@@ -127,4 +127,22 @@ void main() {
     await tester.pump();
     expect(controller.offset, 400);
   });
+
+  testWidgets('feed can move back one row while an append settles', (tester) async {
+    setVoiceOverEdgeReading(true);
+    addTearDown(() => setVoiceOverEdgeReading(false));
+    await buildList(tester);
+    controller.jumpTo(400);
+    await tester.pumpAndSettle();
+    a11yEnsureVisible(items[5]!, feedCard: true);
+    await tester.pump();
+    expect(controller.offset, 400);
+    suppressA11yFocusScroll(const Duration(seconds: 2));
+    a11yEnsureVisible(items[2]!, feedCard: true);
+    await tester.pump();
+    expect(controller.offset, 400);
+    a11yEnsureVisible(items[4]!, feedCard: true);
+    await tester.pump();
+    expect(controller.offset, lessThan(400));
+  });
 }

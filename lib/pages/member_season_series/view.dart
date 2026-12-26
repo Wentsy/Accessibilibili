@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/widgets/scroll_behavior.dart' show VoiceOverRefreshScope;
 import 'package:PiliPlus/common/widgets/loading_widget/http_error.dart';
 import 'package:PiliPlus/common/widgets/scaffold/simple_scaffold.dart';
@@ -51,6 +52,7 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
       refresh: _controller.onVoiceOverRefresh,
       loadMore: _controller.onA11yLoadMore,
       child: CustomScrollView(
+      cacheExtent: memberCacheExtent(context),
       physics: platformAlwaysClampingPhysics,
       slivers: [
         SliverPadding(
@@ -74,7 +76,7 @@ class _SeasonSeriesPageState extends State<SeasonSeriesPage>
             ? SliverGrid.builder(
                 gridDelegate: gridDelegate,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (shouldLoadMemberPage(context, index, response.length)) {
                     _controller.onLoadMore();
                   }
                   SpaceSsModel item = response[index];

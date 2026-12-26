@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart' show useIosFeedReading;
 import 'dart:async';
 import 'package:PiliPlus/common/a11y/voiceover_paged_scroll.dart';
 
@@ -85,7 +86,7 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
       Loading() => dynSkeleton,
       Success(:final response) =>
         response != null && response.isNotEmpty
-            ? GlobalData().dynamicsWaterfallFlow
+            ? GlobalData().dynamicsWaterfallFlow && !useIosFeedReading(context)
                   ? SliverMasonryGrid(
                       crossAxisSpacing: 4,
                       gridDelegate: dynGridDelegate,

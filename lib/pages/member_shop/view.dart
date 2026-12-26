@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/skeleton/space_opus.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -48,6 +49,7 @@ class _MemberShopState extends State<MemberShop>
       onRefresh: _controller.onRefresh,
       onA11yRefresh: _controller.onVoiceOverRefresh,
       child: CustomScrollView(
+        cacheExtent: memberCacheExtent(context),
         physics: const AlwaysScrollableScrollPhysics(),
         slivers: [
           SliverPadding(

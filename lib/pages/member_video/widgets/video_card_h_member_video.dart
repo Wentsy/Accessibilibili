@@ -71,7 +71,10 @@ class VideoCardHMemberVideo extends StatelessWidget {
       onDidGainAccessibilityFocus: () => a11yEnsureVisible(
         context,
         nearestScrollableOnly: true,
+        feedCard: true,
+        recoverAfterSuppression: true,
       ),
+      onDidLoseAccessibilityFocus: () => cancelDeferredReplyFocus(context),
       customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
         CustomSemanticsAction(label: '分享'): () {
           if (bvid?.isNotEmpty != true) return;

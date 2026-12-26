@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/skeleton/video_card_h.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/widgets/flutter/refresh_indicator.dart';
@@ -50,6 +51,7 @@ class _MemberFavoriteState extends State<MemberFavorite>
       onRefresh: _controller.onRefresh,
       onA11yRefresh: _controller.onVoiceOverRefresh,
       child: CustomScrollView(
+        cacheExtent: memberCacheExtent(context),
         physics: _FavScrollPhysics(controller: _controller),
         slivers: [
           SliverPadding(

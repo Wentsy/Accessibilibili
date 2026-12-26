@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/feed_scroll.dart';
 import 'package:PiliPlus/common/skeleton/video_card_v.dart';
 import 'package:PiliPlus/common/sliver_single_child_delegate.dart';
 import 'package:PiliPlus/common/style.dart';
@@ -55,6 +56,7 @@ class _MemberCoinArcPageState extends State<MemberCoinArcPage> {
         onA11yRefresh: _ctr.onVoiceOverRefresh,
         onA11yLoadMore: _ctr.onA11yLoadMore,
         child: CustomScrollView(
+          cacheExtent: memberCacheExtent(context),
           physics: const AlwaysScrollableScrollPhysics(),
           slivers: [
             SliverPadding(
@@ -95,7 +97,7 @@ class _MemberCoinArcPageState extends State<MemberCoinArcPage> {
                 gridDelegate: gridDelegate,
                 itemCount: response.length,
                 itemBuilder: (context, index) {
-                  if (index == response.length - 1) {
+                  if (shouldLoadMemberPage(context, index, response.length)) {
                     _ctr.onLoadMore();
                   }
                   return MemberCoinLikeItem(item: response[index]);

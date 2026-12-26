@@ -315,7 +315,13 @@ class DynamicPanel extends StatelessWidget {
             label: _a11yLabel(item),
             hint: '點兩下開啟動態。上下滑可轉發、查看評論、點讚或開啟更多操作',
             onTap: openDetail,
-            onDidGainAccessibilityFocus: () => a11yEnsureVisible(context),
+            onDidGainAccessibilityFocus: () => a11yEnsureVisible(
+              context,
+              feedCard: true,
+              nearestScrollableOnly: true,
+              recoverAfterSuppression: true,
+            ),
+            onDidLoseAccessibilityFocus: () => cancelDeferredReplyFocus(context),
             customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
               if (item.modules.moduleStat?.forward != null)
                 const CustomSemanticsAction(label: '轉發'): showRepost,
