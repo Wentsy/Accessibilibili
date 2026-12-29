@@ -130,6 +130,7 @@ class _DynamicsTabPageState extends State<DynamicsTabPage>
     return DynamicPanel(
       key: ValueKey<String>(item.idStr.toString()),
       item: item,
+      dynamicIndex: useIosFeedReading(context) ? index : null,
       onRemove: (idStr) => controller.onRemove(index, idStr),
       onBlock: () => controller.onBlock(index),
       onUnfold: () => controller.onUnfold(item, index),
