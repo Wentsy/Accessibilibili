@@ -721,6 +721,10 @@ class VideoDetailController extends GetxController
   }
 
   Future<void>? initPlayerIfNeeded(bool autoFullScreenFlag) {
+    // A late response must not replace another page's shared player.
+    final owner = PlPlayerController.playOwner?.tag;
+    if (isClosed || (owner != null && owner != heroTag)) return null;
+
     if (_autoPlay.value ||
         (plPlayerController.preInitPlayer && !plPlayerController.processing) &&
             (isFileSource

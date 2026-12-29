@@ -348,7 +348,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     plPlayerController
       ..addStatusLister(playerListener)
       ..addPositionListener(positionListener);
-    if (plPlayerController.preInitPlayer) {
+    if (plPlayerController.preInitPlayer &&
+        plPlayerController.videoPlayerController != null) {
       if (plPlayerController.autoEnterFullScreen) {
         plPlayerController.triggerFullScreen();
       }
@@ -779,6 +780,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
         return;
       }
     }
+    if (videoDetailController.plPlayerController.processing) return;
     if (plPlayerController?.videoPlayerController == null) {
       handlePlay();
     } else {

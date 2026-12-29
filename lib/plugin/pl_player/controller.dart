@@ -1684,9 +1684,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     }
   }
 
-  bool get isCompleted =>
-      videoPlayerController!.state.completed ||
-      durationInMilliseconds - positionInMilliseconds <= 50;
+  bool get isCompleted {
+    final player = _videoPlayerController;
+    if (player == null || _playerCount == 0) return false;
+    return player.state.completed ||
+        (durationInMilliseconds > 0 &&
+            durationInMilliseconds - player.state.position.inMilliseconds <= 50);
+  }
 
   /// Accessibility-safe playback toggle.
   ///
@@ -1697,7 +1701,13 @@ class PlPlayerController with BlockConfigMixin, AudioNormalizationMixin {
     if (player == null || _playerCount == 0) return;
 
     if (!isLive && isCompleted) {
+      final request = _playbackRequest;
       await player.seek(Duration.zero);
+      if (!identical(player, _videoPlayerController) ||
+          _playerCount == 0 ||
+          request != _playbackRequest) {
+        return;
+      }
       await play(hideControls: false);
       return;
     }
