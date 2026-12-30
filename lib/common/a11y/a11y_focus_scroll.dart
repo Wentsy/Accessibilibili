@@ -8,7 +8,7 @@ import 'package:flutter/material.dart';
 bool _edgeReading = false;
 bool get useWindowedReplyList => _edgeReading;
 int _focusGeneration = 0;
-final _lastRow = Expando<({double center, double height})>();
+final _lastRow = Expando<({double center, double height, int? index})>();
 
 // Flutter lays out this much content on EACH side. On iOS 27 the edge
 // reader advances before the last visible row, so we can keep two screens
@@ -28,6 +28,7 @@ void setVoiceOverEdgeReading(bool enabled) {
   _queuedContext = null;
   _focusedNode = null;
   _clearExploration();
+  _cancelDynamicWait?.call();
   _edgeReading = enabled;
   _focusGeneration++;
   if (enabled) {
@@ -141,6 +142,7 @@ void _onFocus(SemanticsActionEvent event) {
     return;
   }
   if (event.type != SemanticsAction.didGainAccessibilityFocus) return;
+  _cancelDynamicWait?.call();
   _recordFocus(event.nodeId);
   final generation = ++_focusGeneration;
   final binding = WidgetsBinding.instance;
@@ -212,6 +214,7 @@ void _revealNeighbor(
   bool forwardOnly = false,
   bool readingReply = false,
   bool feedCard = false,
+  int? dynamicIndex,
   bool adjacentOnly = false,
 }) {
   if (!position.hasContentDimensions ||
@@ -229,12 +232,20 @@ void _revealNeighbor(
   final center = rect.center.dy + sign * position.pixels;
   final prior = _lastRow[position];
   final previous = prior?.center;
-  final adjacent = prior != null &&
-      (center - prior.center).abs() <= (prior.height + rect.height) / 2 + 24;
+  // Image loads and font layout can shift a card during a swipe. Use
+  // list order for the single-column dynamics tab, not a stale rectangle.
+  final oldIndex = prior?.index;
+  final step = dynamicIndex != null && oldIndex != null
+      ? dynamicIndex - oldIndex
+      : null;
+  final adjacent = step != null
+      ? step.abs() == 1
+      : prior != null &&
+          (center - prior.center).abs() <= (prior.height + rect.height) / 2 + 24;
   // Appending can restore an unrelated node at the top. Only follow a
   // neighboring card during this window, in either reading direction.
   if (adjacentOnly && !adjacent) return;
-  _lastRow[position] = (center: center, height: rect.height);
+  _lastRow[position] = (center: center, height: rect.height, index: dynamicIndex);
   // Hit tests alone cannot distinguish exploration from a swipe. Preserve
   // direct landings and continuous finger motion, but let adjacent rows
   // advance even if UIKit hit-tested every item in the sequence.
@@ -242,9 +253,14 @@ void _revealNeighbor(
       rect.bottom > 0 && rect.top < height) {
     if (_tracing || !adjacent) return;
   }
-  final movement = previous == null
-      ? rect.center.dy - height / 2
-      : center - previous;
+  // Keep the preceding card reachable before UIKit moves to the tab bar.
+  // A repeated focus event on the same card must not cause a second jump.
+  if (step == 0 && rect.bottom > 0 && rect.top < height) return;
+  final movement = switch (step) {
+    -1 => -1.0,
+    1 => 1.0,
+    _ => previous == null ? rect.center.dy - height / 2 : center - previous,
+  };
   if (previous != null &&
       movement.abs() < 0.5 &&
       rect.bottom > 0 &&
@@ -262,8 +278,13 @@ void _revealNeighbor(
     if (gap >= rect.height * 2) return;
     preview = (rect.height * 3.25).clamp(0.0, height - rect.height * 2);
   } else {
-    // Leave most of a tall card visible when revealing its neighbor.
-    if (feedCard && rect.height >= height * 0.55) {
+    final reversing = dynamicIndex != null && dynamicIndex > 0 &&
+        back && step == -1;
+    if (reversing) {
+      // A small strip of a video card can leave its accessible center
+      // offscreen. Keep the focused card and its predecessor in view.
+      preview = height * 0.46;
+    } else if (feedCard && rect.height >= height * 0.55) {
       preview = height * 0.20;
     } else {
       final tallReply = readingReply && rect.height >= height * 0.55;
@@ -273,7 +294,7 @@ void _revealNeighbor(
     final threshold = back
         ? (rect.height + height * 0.04).clamp(height * 0.18, height * 0.33)
         : height * 0.18;
-    if (gap >= preview || gap > threshold) return;
+    if (gap >= preview || (!reversing && gap > threshold)) return;
   }
   final delta = (preview - gap) * (down ? sign : -sign);
   if (forwardOnly && delta < 0) return;
@@ -306,7 +327,13 @@ int _a11yFocusScrollSuppressedUntilMs = 0;
 final _pendingReplyFocus = <BuildContext, Object>{};
 final _deferredReplyFocus = <BuildContext, Timer>{};
 
+// At most one dynamics card can own VoiceOver focus. Cancel a pending
+// handoff when focus leaves it, including a move to the tab bar.
+VoidCallback? _cancelDynamicWait;
+BuildContext? _waitingDynamicCard;
+
 void cancelDeferredReplyFocus(BuildContext context) {
+  if (identical(context, _waitingDynamicCard)) _cancelDynamicWait?.call();
   if (identical(_queuedContext, context)) {
     _queuedCheck = null;
     _queuedContext = null;
@@ -339,6 +366,7 @@ void a11yEnsureVisible(
   bool immediate = true,
   bool readingReply = false,
   bool feedCard = false,
+  int? dynamicIndex,
   bool recoverAfterSuppression = false,
   bool forwardRecovery = false,
   bool nearestScrollableOnly = false,
@@ -352,6 +380,7 @@ void a11yEnsureVisible(
   // but keep following the current reply toward the next page.
   final followReply = readingReply && _edgeReading;
   final followCard = feedCard && _edgeReading;
+  _cancelDynamicWait?.call();
   if (suppressed && !followReply && !followCard) {
     if (recoverAfterSuppression) {
       cancelDeferredReplyFocus(context);
@@ -369,6 +398,7 @@ void a11yEnsureVisible(
               immediate: immediate,
               readingReply: readingReply,
               feedCard: feedCard,
+              dynamicIndex: dynamicIndex,
               recoverAfterSuppression: true,
               forwardRecovery: true,
               nearestScrollableOnly: nearestScrollableOnly,
@@ -439,6 +469,32 @@ void a11yEnsureVisible(
     final position = scrollable.position;
     if (_edgeReading && position.axis == Axis.vertical) {
       final rect = itemRect.translate(0, -viewportRect.top);
+      if (followCard && dynamicIndex != null &&
+          position.isScrollingNotifier.value &&
+          _lastRow[position]?.index == dynamicIndex + 1) {
+        final scrolling = position.isScrollingNotifier;
+        void resume() {
+          if (scrolling.value) return;
+          _cancelDynamicWait?.call();
+          if (generation != _focusGeneration || !context.mounted ||
+              ModalRoute.of(context)?.isCurrent == false ||
+              Scrollable.maybeOf(context)?.position != position) return;
+          a11yEnsureVisible(
+            context,
+            feedCard: true,
+            dynamicIndex: dynamicIndex,
+            nearestScrollableOnly: true,
+          );
+        }
+        _waitingDynamicCard = context;
+        _cancelDynamicWait = () {
+          scrolling.removeListener(resume);
+          _waitingDynamicCard = null;
+          _cancelDynamicWait = null;
+        };
+        scrolling.addListener(resume);
+        return;
+      }
       if (followReply && position.isScrollingNotifier.value) {
         _replyWait[position] = (row: WeakReference(context), generation: generation);
         return;
@@ -449,6 +505,7 @@ void a11yEnsureVisible(
         forwardOnly: forwardOnly,
         readingReply: followReply,
         feedCard: followCard,
+        dynamicIndex: followCard ? dynamicIndex : null,
         adjacentOnly: followCard && suppressed,
       );
       if (followReply && position.hasContentDimensions &&

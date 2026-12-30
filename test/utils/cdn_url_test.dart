@@ -69,6 +69,17 @@ void main() {
     );
   });
 
+  test('switching mirrors drops a relay port and keeps the query', () {
+    const source = 'https://relay.example:4483/upgcxcode/01/video.m4s?x=123';
+    final result = Uri.parse(
+      VideoUtils.getCdnUrl([source], defaultCDNService: CDNService.ali),
+    );
+    expect(result.host, CDNService.ali.host);
+    expect(result.scheme, 'https');
+    expect(result.port, 443);
+    expect(result.query, 'x=123');
+  });
+
   test('Akamai hostname must match exactly', () {
     const lookalike =
         'https://upos-hz-mirrorakam.akamaized.net.example.com/video.m4s';

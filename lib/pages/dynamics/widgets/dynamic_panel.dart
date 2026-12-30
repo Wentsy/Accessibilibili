@@ -24,6 +24,7 @@ import 'package:material_ui/material_ui.dart';
 
 class DynamicPanel extends StatelessWidget {
   final DynamicItemModel item;
+  final int? dynamicIndex;
   final bool isDetail;
   final ValueChanged<Object>? onRemove;
   final bool isSave;
@@ -39,6 +40,7 @@ class DynamicPanel extends StatelessWidget {
   const DynamicPanel({
     super.key,
     required this.item,
+    this.dynamicIndex,
     this.isDetail = false,
     this.onRemove,
     this.isSave = false,
@@ -318,6 +320,7 @@ class DynamicPanel extends StatelessWidget {
             onDidGainAccessibilityFocus: () => a11yEnsureVisible(
               context,
               feedCard: true,
+              dynamicIndex: dynamicIndex,
               nearestScrollableOnly: true,
               recoverAfterSuppression: true,
             ),
