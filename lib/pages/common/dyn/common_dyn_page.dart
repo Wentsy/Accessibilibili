@@ -318,12 +318,16 @@ mixin CommonDynPageMixin<T extends StatefulWidget>
 
   void replyReply(BuildContext context, ReplyInfo replyItem, int? id) {
     final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
+    final initialRequest = VideoReplyReplyPanel.beginThread(
+      context, replyItem, controller.replyType, id,
+    );
     Widget replyReplyPage({bool showBackBtn = true}) {
       final child = ViewSafeArea(
         left: showBackBtn,
         right: showBackBtn,
         child: VideoReplyReplyPanel(
           restoreFocus: restore,
+          initialRequest: initialRequest,
           enableSlide: false,
           id: id,
           oid: replyItem.oid.toInt(),

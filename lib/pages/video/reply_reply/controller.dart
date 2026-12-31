@@ -1,5 +1,5 @@
 import 'package:PiliPlus/grpc/bilibili/main/community/reply/v1.pb.dart'
-    show ReplyInfo, DetailListReply;
+    show ReplyInfo, DetailListReply, Mode;
 import 'package:PiliPlus/grpc/reply.dart';
 import 'package:PiliPlus/http/loading_state.dart';
 import 'package:PiliPlus/models/common/reply/reply_sort_type.dart';
@@ -18,6 +18,7 @@ import 'package:super_sliver_list/super_sliver_list.dart';
 class VideoReplyReplyController extends ReplyController
     with GetSingleTickerProviderStateMixin, ReplyLocateMixin {
   VideoReplyReplyController({
+    this.initialRequest,
     required this.hasRoot,
     required this.id,
     required this.oid,
@@ -25,6 +26,27 @@ class VideoReplyReplyController extends ReplyController
     required this.dialog,
     required this.replyType,
   });
+  // Start only on activation, never while VoiceOver is reading past rows.
+  // The future belongs to this panel and is consumed once, never on refresh.
+  Future<LoadingState>? initialRequest;
+
+  static Future<LoadingState> startThread(ReplyInfo root, int type) async {
+    try {
+      return await ReplyGrpc.detailList(
+        type: type,
+        oid: root.oid.toInt(),
+        root: root.id.toInt(),
+        rpid: 0,
+        mode: Pref.reply2SortType == ReplySortType.time
+            ? Mode.MAIN_LIST_TIME
+            : Mode.MAIN_LIST_HOT,
+        offset: null,
+      );
+    } catch (error) {
+      return Error(error.toString());
+    }
+  }
+
   final int? dialog;
   int? id;
   // 视频aid 请求时使用的oid
@@ -118,7 +140,13 @@ class VideoReplyReplyController extends ReplyController
   }
 
   @override
-  Future<LoadingState> customGetData() => dialog != null
+  Future<LoadingState> customGetData() {
+    final first = initialRequest;
+    initialRequest = null;
+    if (first != null && dialog == null && id == null && paginationReply == null) {
+      return first;
+    }
+    return dialog != null
       ? ReplyGrpc.dialogList(
           type: replyType,
           oid: oid,
@@ -134,6 +162,7 @@ class VideoReplyReplyController extends ReplyController
           mode: mode,
           offset: paginationReply?.nextOffset,
         );
+  }
 
   @override
   Future<void> onReload() {

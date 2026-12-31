@@ -43,6 +43,7 @@ class VideoReplyReplyPanel extends CommonSlidePage {
     required this.rpid,
     this.dialog,
     this.restoreFocus,
+    this.initialRequest,
     this.firstFloor,
     required this.isVideoDetail,
     required this.replyType,
@@ -55,6 +56,13 @@ class VideoReplyReplyPanel extends CommonSlidePage {
   final int rpid;
   final int? dialog;
   final VoidCallback? restoreFocus;
+  final Future<LoadingState>? initialRequest;
+
+  static Future<LoadingState>? beginThread(
+    BuildContext context, ReplyInfo root, int type, int? target,
+  ) => target == null && useIosReplyReading(context)
+      ? VideoReplyReplyController.startThread(root, type)
+      : null;
   final ReplyInfo? firstFloor;
   final bool isVideoDetail;
   final int replyType;
@@ -129,6 +137,7 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     super.initState();
     _controller = Get.put(
       VideoReplyReplyController(
+        initialRequest: widget.initialRequest,
         hasRoot: widget.firstFloor != null,
         id: widget.id,
         oid: widget.oid,
@@ -173,11 +182,17 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
     final target = row.findRenderObject();
     if (target == null || !target.attached) return;
     // A long root comment can put the first reply below the viewport.
-    await Scrollable.of(row).position.ensureVisible(
+    final position = Scrollable.of(row).position;
+    final before = position.pixels;
+    await position.ensureVisible(
       target,
       alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd,
     );
-    await _nextFrame();
+    // The post-frame callback already has a committed semantics tree.
+    // Only a scroll to reveal a long root needs another layout pass.
+    if (row.mounted && position.hasPixels && position.pixels != before) {
+      await _nextFrame();
+    }
     if (row.mounted &&
         target.attached &&
         route?.isCurrent == true &&
@@ -456,6 +471,12 @@ class _VideoReplyReplyPanelState extends State<VideoReplyReplyPanel>
   ) {
     final jumpIndex = _controller.index.value;
     return switch (loadingState) {
+      Loading() when useIosReplyReading(context) => const SliverToBoxAdapter(
+        child: Padding(
+          padding: EdgeInsets.all(16),
+          child: Text('正在載入回覆'),
+        ),
+      ),
       Loading() => const SliverPrototypeExtentList(
         prototypeItem: VideoReplySkeleton(),
         delegate: SliverSingleChildDelegate(

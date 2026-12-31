@@ -330,6 +330,9 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
 
   void replyReply(ReplyInfo replyItem, int? id) {
     final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
+    final initialRequest = VideoReplyReplyPanel.beginThread(
+      context, replyItem, _videoReplyController.videoType.replyType, id,
+    );
     hideFab();
     final oid = replyItem.oid.toInt();
     final rpid = replyItem.id.toInt();
@@ -340,6 +343,7 @@ class _VideoReplyPanelState extends State<VideoReplyPanel>
         ),
       (context) => VideoReplyReplyPanel(
         restoreFocus: restore,
+        initialRequest: initialRequest,
         videoController: _videoReplyController.videoCtr,
         id: id,
         oid: oid,
