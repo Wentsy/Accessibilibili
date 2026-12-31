@@ -1,4 +1,5 @@
 import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart';
+import 'package:PiliPlus/common/a11y/feed_scroll.dart' show useIosFeedReading;
 import 'package:PiliPlus/common/widgets/avatars.dart';
 import 'package:PiliPlus/common/widgets/image/image_save.dart';
 import 'package:PiliPlus/http/loading_state.dart';
@@ -161,7 +162,26 @@ class DynamicPanel extends StatelessWidget {
 
     void showMore() => _imageSaveDialog(context, authorWidget.morePanel);
     void openMoreMenu() => authorWidget.morePanel(context);
-    void openDetail() => PageUtils.pushDynDetail(item);
+    final readingFeed = !isDetail && useIosFeedReading(context);
+    final original = item.orig;
+    final originalMajor = original?.modules.moduleDynamic?.major;
+    final target = readingFeed && item.type == 'DYNAMIC_TYPE_FORWARD' &&
+            original != null && original.visible != false &&
+            ((original.type == 'DYNAMIC_TYPE_AV' &&
+                    originalMajor?.archive?.bvid?.isNotEmpty == true &&
+                    originalMajor?.archive?.cover != null) ||
+                (original.type == 'DYNAMIC_TYPE_UGC_SEASON' &&
+                    originalMajor?.ugcSeason?.aid != null &&
+                    originalMajor?.ugcSeason?.cover != null))
+        ? original
+        : item;
+    final openVideo = readingFeed &&
+        (target.type == 'DYNAMIC_TYPE_AV' ||
+            target.type == 'DYNAMIC_TYPE_UGC_SEASON');
+    void openDetail() => PageUtils.pushDynDetail(
+      target,
+      openVideoIntro: openVideo,
+    );
 
     void showRepost() {
       showModalBottomSheet(
@@ -315,7 +335,9 @@ class DynamicPanel extends StatelessWidget {
             excludeSemantics: true,
             button: true,
             label: _a11yLabel(item),
-            hint: '點兩下開啟動態。上下滑可轉發、查看評論、點讚或開啟更多操作',
+            hint: openVideo
+                ? '點兩下開啟影片。上下滑可查看評論或選擇更多操作'
+                : '點兩下開啟動態。上下滑可轉發、查看評論、點讚或開啟更多操作',
             onTap: openDetail,
             onDidGainAccessibilityFocus: () => a11yEnsureVisible(
               context,
@@ -326,6 +348,10 @@ class DynamicPanel extends StatelessWidget {
             ),
             onDidLoseAccessibilityFocus: () => cancelDeferredReplyFocus(context),
             customSemanticsActions: <CustomSemanticsAction, VoidCallback>{
+              if (!identical(target, item))
+                const CustomSemanticsAction(label: '查看轉發動態'): () {
+                  PageUtils.pushDynDetail(item);
+                },
               if (item.modules.moduleStat?.forward != null)
                 const CustomSemanticsAction(label: '轉發'): showRepost,
               if (item.modules.moduleStat?.comment != null)

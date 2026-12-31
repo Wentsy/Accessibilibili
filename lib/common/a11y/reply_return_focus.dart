@@ -1,3 +1,4 @@
+import 'package:PiliPlus/common/a11y/a11y_focus_scroll.dart' show focusedVoiceOverNodeId;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/widgets.dart';
@@ -12,6 +13,7 @@ VoidCallback? captureReplyFocus(BuildContext context, Object oid, Object rpid) {
   final route = ModalRoute.of(context);
   if (route == null || !route.isCurrent) return null;
   final view = View.of(context);
+  final focusedId = focusedVoiceOverNodeId;
   final identifier = 'a11y-list-reply|$oid|$rpid';
 
   return () {
@@ -23,7 +25,19 @@ VoidCallback? captureReplyFocus(BuildContext context, Object oid, Object rpid) {
       }
       for (final renderView in WidgetsBinding.instance.renderViews) {
         if (renderView.flutterView != view) continue;
-        final root = renderView.owner?.semanticsOwner?.rootSemanticsNode;
+        final owner = renderView.owner?.semanticsOwner;
+        // The parent list often survives a sheet. Verify identity and
+        // visibility before reusing the node; rebuilt lists use the scan.
+        if (focusedId != null && owner != null) {
+          final saved = owner.getSemanticsNode(focusedId);
+          if (saved != null && saved.attached && !saved.isInvisible &&
+              saved.identifier == identifier &&
+              !saved.getSemanticsData().flagsCollection.isHidden) {
+            saved.sendEvent(const FocusSemanticEvent());
+            return;
+          }
+        }
+        final root = owner?.rootSemanticsNode;
         if (root == null) return;
         SemanticsNode? target;
         bool visit(SemanticsNode node) {

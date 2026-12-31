@@ -214,6 +214,9 @@ class _MainReplyPageState extends State<MainReplyPage>
 
   void replyReply(ReplyInfo replyItem, int? id) {
     final restore = captureReplyFocus(context, replyItem.oid, replyItem.id);
+    final initialRequest = VideoReplyReplyPanel.beginThread(
+      context, replyItem, _controller.replyType, id,
+    );
     Get.to(
       SimpleScaffold(
         appBar: AppBar(
@@ -227,6 +230,7 @@ class _MainReplyPageState extends State<MainReplyPage>
         body: ViewSafeArea(
           child: VideoReplyReplyPanel(
             restoreFocus: restore,
+            initialRequest: initialRequest,
             enableSlide: false,
             id: id,
             oid: replyItem.oid.toInt(),

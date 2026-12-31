@@ -234,6 +234,7 @@ abstract final class PageUtils {
     DynamicItemModel item, {
     bool isPush = false,
     bool viewComment = false,
+    bool openVideoIntro = false,
   }) async {
     feedBack();
 
@@ -309,6 +310,7 @@ abstract final class PageUtils {
               cover: cover,
               dimension: res!.dimension,
               title: archive.title,
+              extraArguments: openVideoIntro ? const {'dynamicVideoIntro': true} : null,
             );
           }
         } catch (err) {
@@ -371,6 +373,7 @@ abstract final class PageUtils {
             cover: cover,
             dimension: res!.dimension,
             title: ugcSeason.title,
+            extraArguments: openVideoIntro ? const {'dynamicVideoIntro': true} : null,
           );
         }
         break;

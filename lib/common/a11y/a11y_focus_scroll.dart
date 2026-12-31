@@ -180,6 +180,7 @@ void _onFocus(SemanticsActionEvent event) {
 }
 
 int? _focusedNode;
+int? get focusedVoiceOverNodeId => _edgeReading ? _focusedNode : null;
 int? _exploredNode;
 bool _tracing = false;
 Timer? _explorationTimeout;

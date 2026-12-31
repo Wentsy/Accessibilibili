@@ -89,7 +89,7 @@ import 'package:PiliPlus/utils/theme_utils.dart';
 import 'package:extended_nested_scroll_view/extended_nested_scroll_view.dart';
 import 'package:flutter/foundation.dart' show ValueNotifier, VoidCallback, kDebugMode, clampDouble;
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
-import 'package:flutter/widgets.dart' show StreamBuilder, ValueListenableBuilder;
+import 'package:flutter/widgets.dart' show StreamBuilder, ValueListenableBuilder, ListenableBuilder;
 import 'package:flutter_smart_dialog/flutter_smart_dialog.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:get/get.dart';
@@ -628,7 +628,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                       children: [
                         videoIntro(isHorizontal: false, needCtr: false),
                         if (videoDetailController.showReply)
-                          videoReplyPanel(isNested: true),
+                          videoReplyPanel(isNested: true, tabIndex: 1),
                         if (_shouldShowSeasonPanel) seasonPanel,
                       ],
                     ),
@@ -866,7 +866,7 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                           width: introWidth,
                           height: maxHeight,
                         ),
-                        if (videoDetailController.showReply) videoReplyPanel(),
+                        if (videoDetailController.showReply) videoReplyPanel(tabIndex: 1),
                         if (_shouldShowSeasonPanel) seasonPanel,
                       ],
                     ),
@@ -1034,7 +1034,8 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
                               videoRelatedKey,
                             ),
                           ),
-                        if (videoDetailController.showReply) videoReplyPanel(),
+                        if (videoDetailController.showReply)
+                          videoReplyPanel(tabIndex: showIntro ? 1 : 0),
                         if (_shouldShowSeasonPanel) seasonPanel,
                       ],
                     ),
@@ -2306,11 +2307,27 @@ class _VideoDetailPageVState extends State<VideoDetailPageV>
     );
   }
 
-  Widget videoReplyPanel({bool isNested = false}) => VideoReplyPanel(
-    key: videoReplyPanelKey,
-    isNested: isNested,
-    heroTag: heroTag,
-  );
+  Widget videoReplyPanel({bool isNested = false, int? tabIndex}) {
+    final panel = VideoReplyPanel(
+      key: videoReplyPanelKey,
+      isNested: isNested,
+      heroTag: heroTag,
+    );
+    // A cached tab must not take VoiceOver focus as its first page arrives.
+    // Split layouts showing both panels keep their normal semantics.
+    if (tabIndex == null || videoDetailController.args['dynamicVideoIntro'] != true) {
+      return panel;
+    }
+    final tabs = videoDetailController.tabCtr;
+    return ListenableBuilder(
+      listenable: tabs,
+      child: panel,
+      builder: (_, child) => ExcludeSemantics(
+        excluding: tabs.index != tabIndex,
+        child: child,
+      ),
+    );
+  }
 
   // ai总结
   void showAiBottomSheet() {
